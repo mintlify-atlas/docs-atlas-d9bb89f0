@@ -1,0 +1,243 @@
+---
+title: 'TodoWrite tool'
+description: 'Create and manage a structured task list for the current session. TodoWrite tracks progress on complex, multi-step work and shows task status to the user in real time.'
+---
+
+The `TodoWrite` tool replaces the entire session task list with a new array of todo items. Use it to capture requirements, track progress, and surface what is currently being worked on. The list is visible to the user in the Claude Code UI.
+
+<Note>
+  `TodoWrite` is the v1 task tracking tool. In sessions where the TodoV2 feature is enabled, use `TaskCreate`, `TaskUpdate`, `TaskGet`, and `TaskList` instead. The two systems are mutually exclusive per session.
+</Note>
+
+## Parameters
+
+<ParamField body="todos" type="Todo[]" required>
+  The complete updated todo list. Every call replaces the previous list entirely — include all existing items you want to keep alongside any new or updated ones.
+
+  Each item in the array is a todo object with the following fields:
+
+  <ParamField body="content" type="string" required>
+    The task description in imperative form — what needs to be done. For example: `"Run tests"`, `"Fix authentication bug"`, `"Build the project"`.
+  </ParamField>
+
+  <ParamField body="status" type="string" required>
+    The current state of the task. One of:
+    - `"pending"` — not yet started
+    - `"in_progress"` — currently being worked on
+    - `"completed"` — finished successfully
+
+    Exactly one task must be `in_progress` at any time. Never leave zero tasks in progress while work is ongoing.
+  </ParamField>
+
+  <ParamField body="priority" type="string">
+    Task priority level. Used to order and communicate importance.
+  </ParamField>
+
+  <ParamField body="activeForm" type="string" required>
+    The present-continuous form of the task, shown in the spinner while the task is `in_progress`. For example: `"Running tests"`, `"Fixing authentication bug"`, `"Building the project"`.
+  </ParamField>
+</ParamField>
+
+## When to use this tool
+
+Use `TodoWrite` proactively in these situations:
+
+1. **Complex multi-step tasks** — when a task requires 3 or more distinct steps
+2. **Non-trivial work** — tasks that require careful planning or multiple operations
+3. **User requests a todo list** — when the user directly asks for one
+4. **Multiple tasks at once** — when the user provides a list of things to do (numbered or comma-separated)
+5. **After receiving new instructions** — immediately capture requirements as todo items
+6. **When starting a task** — mark it `in_progress` *before* beginning work
+7. **After finishing a task** — mark it `completed` and add any follow-up tasks discovered during implementation
+
+## When not to use this tool
+
+Skip `TodoWrite` for:
+
+- A single, straightforward task with no sub-steps
+- Trivial work where tracking provides no organizational benefit
+- Tasks completable in fewer than 3 trivial steps
+- Purely conversational or informational requests
+
+<Note>
+  If there is only one trivial task to do, complete it directly without creating a todo list.
+</Note>
+
+## Task states
+
+```
+pending  →  in_progress  →  completed
+```
+
+| State | Meaning |
+|---|---|
+| `pending` | Task has been identified but work has not started |
+| `in_progress` | Work is actively underway. **Only one task can be `in_progress` at a time.** |
+| `completed` | Task has been fully finished |
+
+### Completion rules
+
+Only mark a task `completed` when it is **fully** accomplished. Keep a task `in_progress` if:
+
+- Tests are failing
+- Implementation is partial
+- You encountered unresolved errors
+- You could not find necessary files or dependencies
+
+When blocked, create a new task describing what must be resolved before you can continue.
+
+## Task management rules
+
+- Mark `in_progress` *before* beginning work on a task — not after
+- Mark `completed` *immediately* after finishing — do not batch completions
+- Keep exactly one task `in_progress` at all times while work is ongoing
+- Remove tasks that are no longer relevant rather than leaving them `pending`
+- Every call to `TodoWrite` replaces the entire list — always include all items you want to retain
+
+## Example todo list
+
+```json
+[
+  {
+    "content": "Add dark mode toggle component",
+    "activeForm": "Adding dark mode toggle component",
+    "status": "completed",
+    "priority": "high"
+  },
+  {
+    "content": "Add dark mode state management",
+    "activeForm": "Adding dark mode state management",
+    "status": "in_progress",
+    "priority": "high"
+  },
+  {
+    "content": "Implement CSS-in-JS styles for dark theme",
+    "activeForm": "Implementing CSS-in-JS styles for dark theme",
+    "status": "pending",
+    "priority": "medium"
+  },
+  {
+    "content": "Update existing components to support theme switching",
+    "activeForm": "Updating existing components to support theme switching",
+    "status": "pending",
+    "priority": "medium"
+  },
+  {
+    "content": "Run tests and build",
+    "activeForm": "Running tests and build",
+    "status": "pending",
+    "priority": "high"
+  }
+]
+```
+
+## Verification nudge
+
+When you close out a list of 3 or more tasks and none of them involved a verification step, the tool response includes a reminder to spawn the `verification` agent before reporting completion. This nudge fires at the exact moment the last task is marked done.
+
+<Tip>
+  After completing non-trivial implementation work (3+ file edits, API changes, infrastructure changes), spawn the `verification` agent with `subagent_type: "verification"` before writing your final summary.
+</Tip>
+
+## Usage examples
+
+<AccordionGroup>
+  <Accordion title="Initial task capture — multi-step feature">
+    When the user asks you to add a feature that requires several steps, create the full list upfront:
+
+    ```json
+    [
+      {
+        "content": "Create user registration API endpoint",
+        "activeForm": "Creating user registration API endpoint",
+        "status": "in_progress",
+        "priority": "high"
+      },
+      {
+        "content": "Add input validation and error handling",
+        "activeForm": "Adding input validation and error handling",
+        "status": "pending",
+        "priority": "high"
+      },
+      {
+        "content": "Write unit tests for the endpoint",
+        "activeForm": "Writing unit tests for the endpoint",
+        "status": "pending",
+        "priority": "medium"
+      },
+      {
+        "content": "Run full test suite",
+        "activeForm": "Running full test suite",
+        "status": "pending",
+        "priority": "high"
+      }
+    ]
+    ```
+  </Accordion>
+
+  <Accordion title="Updating progress mid-task">
+    After finishing the first task, mark it complete and start the next:
+
+    ```json
+    [
+      {
+        "content": "Create user registration API endpoint",
+        "activeForm": "Creating user registration API endpoint",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Add input validation and error handling",
+        "activeForm": "Adding input validation and error handling",
+        "status": "in_progress",
+        "priority": "high"
+      },
+      {
+        "content": "Write unit tests for the endpoint",
+        "activeForm": "Writing unit tests for the endpoint",
+        "status": "pending",
+        "priority": "medium"
+      },
+      {
+        "content": "Run full test suite",
+        "activeForm": "Running full test suite",
+        "status": "pending",
+        "priority": "high"
+      }
+    ]
+    ```
+  </Accordion>
+
+  <Accordion title="Scope expansion during implementation">
+    If you discover additional work while implementing, add the new tasks before marking anything complete:
+
+    ```json
+    [
+      {
+        "content": "Add input validation and error handling",
+        "activeForm": "Adding input validation and error handling",
+        "status": "completed",
+        "priority": "high"
+      },
+      {
+        "content": "Fix missing database index on users.email",
+        "activeForm": "Fixing missing database index on users.email",
+        "status": "in_progress",
+        "priority": "high"
+      },
+      {
+        "content": "Write unit tests for the endpoint",
+        "activeForm": "Writing unit tests for the endpoint",
+        "status": "pending",
+        "priority": "medium"
+      },
+      {
+        "content": "Run full test suite",
+        "activeForm": "Running full test suite",
+        "status": "pending",
+        "priority": "high"
+      }
+    ]
+    ```
+  </Accordion>
+</AccordionGroup>

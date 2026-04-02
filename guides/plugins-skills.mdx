@@ -1,0 +1,193 @@
+---
+title: 'Plugins and skills'
+description: 'Extend Claude Code with custom slash commands, reusable instruction sets, and MCP-backed capabilities.'
+---
+
+Claude Code has two extension mechanisms that serve different purposes:
+
+- **Plugins** bundle slash commands, hooks, and MCP servers into a single installable unit.
+- **Skills** are reusable instruction sets (prompts + optional reference files) that Claude loads on demand during a session.
+
+## Plugins
+
+### What a plugin is
+
+A plugin is a directory (or marketplace package) that registers one or more of the following:
+
+- **Slash commands** — custom `/command` entries available in the chat UI
+- **Hooks** — lifecycle callbacks (e.g., post-tool-use, pre-sampling)
+- **MCP servers** — additional tool providers that become available when the plugin is enabled
+
+Plugin IDs follow the format `{name}@{marketplace}`. Built-in plugins use the marketplace name `builtin`, giving IDs like `github@builtin`.
+
+### Installing plugins
+
+```bash
+# Open the plugin management UI
+/plugin
+
+# Install from the default marketplace
+/plugin install <name>
+
+# Browse available plugins
+/plugin browse
+```
+
+The `/plugin` command renders a full TUI (`src/commands/plugin/PluginSettings.tsx`) with tabs for installed plugins, marketplace browsing, and per-plugin settings.
+
+### Creating a plugin
+
+A plugin is a directory with the following structure:
+
+```
+.claude/plugins/
+└── my-plugin/
+    ├── manifest.json       # Plugin metadata and capability declarations
+    ├── commands/
+    │   └── my-command.md   # Slash command prompt files
+    ├── hooks/
+    │   └── post-tool.js    # Hook scripts
+    └── mcp/
+        └── server.json     # Embedded MCP server config
+```
+
+**manifest.json** declares the plugin's identity and capabilities:
+
+```json
+{
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "description": "Adds a /my-command slash command and a filesystem MCP server.",
+  "commands": ["commands/my-command.md"],
+  "hooks": ["hooks/post-tool.js"],
+  "mcpServers": {
+    "my-fs-server": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem", "."]
+    }
+  }
+}
+```
+
+### Built-in plugins
+
+The CLI ships with built-in plugins registered via `registerBuiltinPlugin()` (in `src/plugins/builtinPlugins.ts`). These appear in the `/plugin` UI under a "Built-in" section and can be enabled or disabled by the user. Their enabled state is persisted to user settings.
+
+```typescript
+// src/plugins/builtinPlugins.ts
+export const BUILTIN_MARKETPLACE_NAME = 'builtin'
+
+// Plugin IDs are formatted as: `{name}@builtin`
+export function isBuiltinPluginId(pluginId: string): boolean {
+  return pluginId.endsWith(`@${BUILTIN_MARKETPLACE_NAME}`)
+}
+```
+
+Built-in plugins differ from marketplace plugins in that:
+- They are compiled into the CLI binary.
+- They cannot be uninstalled, only enabled/disabled.
+- They can provide skills, hooks, and MCP servers as a cohesive unit.
+
+### Plugin-provided MCP servers
+
+When a plugin that provides MCP servers is enabled, those servers are added to the session's MCP server pool. Each server carries a `pluginSource` field that identifies the originating plugin (e.g., `slack@anthropic`). This lets policy and permission checks correctly attribute server capabilities back to the plugin.
+
+## Skills
+
+### What a skill is
+
+A skill is a reusable instruction set that Claude can invoke with a slash command. Skills are stored as `SKILL.md` files on disk and loaded into context on demand. They can include:
+
+- A prompt that defines Claude's behavior for a specific task
+- Optional reference files that Claude can `Read` and `Grep` during execution
+- Metadata (allowed tools, model override, context mode)
+
+The `BundledSkillDefinition` type (in `src/skills/bundledSkills.ts`) describes the full set of properties:
+
+```typescript
+type BundledSkillDefinition = {
+  name: string
+  description: string
+  aliases?: string[]           // Alternative slash command names
+  whenToUse?: string           // Guidance for when Claude should invoke this skill
+  argumentHint?: string        // Hint shown in the slash command autocomplete
+  allowedTools?: string[]      // Restrict which tools the skill can use
+  model?: string               // Model override for this skill's invocations
+  disableModelInvocation?: boolean
+  userInvocable?: boolean      // Whether the skill appears in the / menu
+  context?: 'inline' | 'fork' // Run inline in the parent context or fork a sub-agent
+  agent?: string               // Named agent type to use when context is 'fork'
+  files?: Record<string, string> // Reference files extracted to disk on first use
+  getPromptForCommand: (args: string, context: ToolUseContext) => Promise<ContentBlockParam[]>
+}
+```
+
+### Bundled skills
+
+Bundled skills ship compiled into the CLI binary and are registered at startup via `registerBundledSkill()`. They behave identically to disk-based skills from Claude's perspective: when a skill has `files`, they are extracted to a temporary directory and a `Base directory for this skill: <dir>` line is prepended to the prompt so Claude can `Read` them.
+
+### Disk-based skills
+
+Users and teams can add their own skills by placing `SKILL.md` files in the skills directory (typically `~/.config/opencode/skills/<name>/SKILL.md` for user-level skills, or `.claude/skills/<name>/SKILL.md` for project-level skills).
+
+**SKILL.md format:**
+
+```markdown
+---
+name: my-skill
+description: Runs a structured code review on the current file.
+aliases: [cr, review]
+allowedTools: [Read, Bash]
+---
+
+Review the file provided as an argument. Check for:
+- Correctness of logic
+- Missing error handling
+- Performance issues
+
+Return a bulleted list of findings, grouped by severity.
+```
+
+The frontmatter controls metadata; the body is the prompt injected into Claude's context when the skill is invoked.
+
+### Reference files in skills
+
+Skills that need to reference templates, schemas, or other static content can declare a `files` map. These files are written to disk on first use, and the skill prompt is given the base directory path so Claude can navigate them:
+
+```typescript
+registerBundledSkill({
+  name: 'generate-component',
+  description: 'Scaffold a React component from a template.',
+  files: {
+    'templates/component.tsx': '// Component template ...',
+    'templates/test.tsx': '// Test template ...',
+  },
+  getPromptForCommand: async (args) => [
+    { type: 'text', text: `Create a component named ${args} using the templates in the base directory.` }
+  ]
+})
+```
+
+### Managing skills via the CLI
+
+```bash
+# Open the skills browser
+/skills
+```
+
+The `/skills` command renders a `SkillsMenu` component that lists all available skills (bundled and disk-based) and lets you invoke them directly.
+
+## Comparison
+
+<CardGroup cols={2}>
+  <Card title="Plugins" icon="puzzle-piece">
+    Bundle slash commands, hooks, and MCP servers into a single installable unit. Installed from a marketplace or local directory. Managed with `/plugin`. Persist as enabled/disabled in user settings.
+  </Card>
+  <Card title="Skills" icon="book-open">
+    Reusable prompt instruction sets invoked via slash commands. Defined as `SKILL.md` files or registered programmatically. Loaded into context on demand. Browsed with `/skills`.
+  </Card>
+</CardGroup>
+
+<Tip>
+Use a **skill** when you want to package a reusable prompt pattern. Use a **plugin** when you need to combine slash commands, hooks, and MCP server configuration into a single installable extension.
+</Tip>

@@ -1,0 +1,564 @@
+---
+title: 'CLI command reference'
+description: 'Complete reference for all Claude Code CLI commands, subcommands, and flags.'
+---
+
+## Default command
+
+Running `claude` with no arguments starts an interactive REPL session in the current directory.
+
+```bash
+claude
+```
+
+You can pass an optional prompt as the first positional argument. When used with `--print`, Claude processes the prompt non-interactively and exits.
+
+```bash
+claude "Explain this codebase"
+claude --print "Summarize the changes in this diff"
+```
+
+<Note>
+The workspace trust dialog is skipped when Claude runs with `-p`/`--print`. Only use non-interactive mode in directories you trust.
+</Note>
+
+---
+
+## Global flags
+
+These flags apply to the default command and most subcommands.
+
+<ResponseField name="-p, --print" type="flag">
+  Print the response and exit. Useful for pipes and scripting. Enables non-interactive mode.
+
+  ```bash
+  claude --print "What does this function do?"
+  echo "Review my code" | claude --print
+  ```
+</ResponseField>
+
+<ResponseField name="-d, --debug [filter]" type="flag">
+  Enable debug mode with optional category filtering. Pass a comma-separated list of categories to include (e.g. `"api,hooks"`) or exclude (prefix with `!`, e.g. `"!1p,!file"`).
+
+  ```bash
+  claude --debug
+  claude --debug "api,hooks"
+  claude --debug "!file"
+  ```
+</ResponseField>
+
+<ResponseField name="--verbose" type="flag">
+  Override the verbose mode setting from config for this session.
+</ResponseField>
+
+<ResponseField name="--model <model>" type="string">
+  Set the model for the current session. Accepts model aliases (`sonnet`, `opus`) or full model IDs (`claude-sonnet-4-6`).
+
+  ```bash
+  claude --model sonnet
+  claude --model claude-sonnet-4-6
+  ```
+</ResponseField>
+
+<ResponseField name="--effort <level>" type="string">
+  Set the effort level for the current session. Accepted values: `low`, `medium`, `high`.
+
+  ```bash
+  claude --effort high "Refactor this module for better performance"
+  ```
+</ResponseField>
+
+<ResponseField name="--agent <agent>" type="string">
+  Use a named agent (built-in or custom) for the session. Applies the agent's system prompt, tool restrictions, and model. Overrides the `agent` setting.
+
+  ```bash
+  claude --agent reviewer
+  ```
+</ResponseField>
+
+<ResponseField name="--permission-mode <mode>" type="string">
+  Set the permission mode for the session. Controls how tool usage is approved.
+
+  ```bash
+  claude --permission-mode auto
+  ```
+</ResponseField>
+
+<ResponseField name="--allowed-tools, --allowedTools <tools...>" type="string[]">
+  Comma- or space-separated list of tool names to allow for the session.
+
+  ```bash
+  claude --allowed-tools "Bash(git:*) Edit"
+  ```
+</ResponseField>
+
+<ResponseField name="--disallowed-tools, --disallowedTools <tools...>" type="string[]">
+  Comma- or space-separated list of tool names to deny for the session.
+
+  ```bash
+  claude --disallowed-tools "Bash"
+  ```
+</ResponseField>
+
+<ResponseField name="--tools <tools...>" type="string[]">
+  Specify the exact set of available tools from the built-in set. Use `""` to disable all tools, `"default"` for all tools, or a list of tool names.
+
+  ```bash
+  claude --tools "Bash,Edit,Read"
+  claude --tools ""
+  ```
+</ResponseField>
+
+<ResponseField name="--mcp-config <configs...>" type="string[]">
+  Load MCP servers from JSON files or inline JSON strings (space-separated).
+
+  ```bash
+  claude --mcp-config ./my-mcp.json
+  ```
+</ResponseField>
+
+<ResponseField name="--strict-mcp-config" type="flag">
+  Only use MCP servers from `--mcp-config`, ignoring all other MCP configurations.
+</ResponseField>
+
+<ResponseField name="--add-dir <directories...>" type="string[]">
+  Additional directories to grant tool access to beyond the current working directory.
+
+  ```bash
+  claude --add-dir /shared/libs /shared/assets
+  ```
+</ResponseField>
+
+<ResponseField name="--settings <file-or-json>" type="string">
+  Path to a settings JSON file, or an inline JSON string, to load additional settings from.
+
+  ```bash
+  claude --settings ./my-settings.json
+  claude --settings '{"model":"claude-sonnet-4-6"}'
+  ```
+</ResponseField>
+
+<ResponseField name="--setting-sources <sources>" type="string">
+  Comma-separated list of settings sources to load. Valid values: `user`, `project`, `local`.
+
+  ```bash
+  claude --setting-sources user,project
+  ```
+</ResponseField>
+
+<ResponseField name="-c, --continue" type="flag">
+  Continue the most recent conversation in the current directory.
+
+  ```bash
+  claude --continue
+  ```
+</ResponseField>
+
+<ResponseField name="-r, --resume [value]" type="string | flag">
+  Resume a conversation by session ID, or open an interactive picker with an optional search term.
+
+  ```bash
+  claude --resume
+  claude --resume abc123
+  claude --resume "refactor"
+  ```
+</ResponseField>
+
+<ResponseField name="-n, --name <name>" type="string">
+  Set a display name for the session. Shown in `/resume` and the terminal title.
+
+  ```bash
+  claude --name "refactor-auth"
+  ```
+</ResponseField>
+
+<ResponseField name="--session-id <uuid>" type="string">
+  Use a specific UUID as the session ID for the conversation.
+</ResponseField>
+
+<ResponseField name="--output-format <format>" type="string">
+  Output format when using `--print`. Options: `text` (default), `json` (single result), `stream-json` (realtime streaming).
+
+  ```bash
+  claude --print --output-format json "List all exported functions"
+  claude --print --output-format stream-json "Explain this code"
+  ```
+</ResponseField>
+
+<ResponseField name="--include-hook-events" type="flag">
+  Include all hook lifecycle events in the output stream. Only works with `--output-format=stream-json`.
+</ResponseField>
+
+<ResponseField name="--system-prompt <prompt>" type="string">
+  Override the system prompt for the session.
+
+  ```bash
+  claude --system-prompt "You are a Python expert."
+  ```
+</ResponseField>
+
+<ResponseField name="--append-system-prompt <prompt>" type="string">
+  Append text to the default system prompt without replacing it.
+</ResponseField>
+
+<ResponseField name="--bare" type="flag">
+  Minimal mode. Skips hooks, LSP, plugin sync, attribution, auto-memory, background prefetches, keychain reads, and `CLAUDE.md` auto-discovery. Sets `CLAUDE_CODE_SIMPLE=1`. Authentication uses only `ANTHROPIC_API_KEY` or `apiKeyHelper` from `--settings`.
+
+  ```bash
+  claude --bare --print "Summarize this file"
+  ```
+</ResponseField>
+
+<ResponseField name="--betas <betas...>" type="string[]">
+  Beta headers to include in API requests. Applies to API key users only.
+</ResponseField>
+
+<ResponseField name="--fallback-model <model>" type="string">
+  Enable automatic fallback to the specified model when the default model is overloaded. Only works with `--print`.
+</ResponseField>
+
+<ResponseField name="--ide" type="flag">
+  Automatically connect to an IDE on startup if exactly one valid IDE is available.
+</ResponseField>
+
+<ResponseField name="--plugin-dir <path>" type="string">
+  Load plugins from a directory for this session only. Repeat the flag for multiple directories.
+
+  ```bash
+  claude --plugin-dir ./my-plugins --plugin-dir ./shared-plugins
+  ```
+</ResponseField>
+
+<ResponseField name="--agents <json>" type="string">
+  JSON object defining custom agents inline.
+
+  ```bash
+  claude --agents '{"reviewer":{"description":"Reviews code","prompt":"You are a code reviewer"}}'
+  ```
+</ResponseField>
+
+<ResponseField name="--disable-slash-commands" type="flag">
+  Disable all skills (slash commands).
+</ResponseField>
+
+<ResponseField name="--no-session-persistence" type="flag">
+  Disable session persistence. Sessions are not saved to disk and cannot be resumed. Only works with `--print`.
+</ResponseField>
+
+<ResponseField name="--from-pr [value]" type="string | flag">
+  Resume a session linked to a PR by PR number or URL, or open an interactive picker.
+
+  ```bash
+  claude --from-pr 123
+  claude --from-pr https://github.com/org/repo/pull/123
+  ```
+</ResponseField>
+
+<ResponseField name="-h, --help" type="flag">
+  Display help for a command.
+</ResponseField>
+
+<ResponseField name="--version" type="flag">
+  Print the installed Claude Code version.
+</ResponseField>
+
+---
+
+## Subcommands
+
+### `claude config`
+
+Open the interactive configuration panel in the REPL. Also available as `claude settings`.
+
+```bash
+claude config
+claude settings
+```
+
+---
+
+### `claude mcp`
+
+Manage Model Context Protocol (MCP) servers.
+
+```bash
+claude mcp [enable|disable [server-name]]
+claude mcp reconnect <server-name>
+```
+
+**Arguments:**
+
+| Argument | Description |
+|---|---|
+| `enable [server-name]` | Enable one or all MCP servers |
+| `disable [server-name]` | Disable one or all MCP servers |
+| `reconnect <server-name>` | Reconnect a specific MCP server |
+
+#### `claude mcp add`
+
+Add an MCP server to Claude Code.
+
+```bash
+claude mcp add [options] <name> <commandOrUrl> [args...]
+```
+
+**Options:**
+
+| Flag | Description |
+|---|---|
+| `-s, --scope <scope>` | Config scope: `local` (default), `user`, or `project` |
+| `-t, --transport <transport>` | Transport type: `stdio` (default), `sse`, or `http` |
+| `-e, --env <env...>` | Set environment variables (e.g. `-e KEY=value`) |
+| `-H, --header <header...>` | Set headers for HTTP/SSE (e.g. `-H "Authorization: Bearer ..."`) |
+| `--client-id <clientId>` | OAuth client ID for HTTP/SSE servers |
+| `--client-secret` | Prompt for OAuth client secret |
+| `--callback-port <port>` | Fixed port for OAuth callback |
+
+**Examples:**
+
+```bash
+# Add a stdio server
+claude mcp add my-server -- npx my-mcp-server
+
+# Add an HTTP server
+claude mcp add --transport http sentry https://mcp.sentry.dev/mcp
+
+# Add an SSE server with auth headers
+claude mcp add --transport sse corridor https://app.corridor.dev/api/mcp \
+  --header "Authorization: Bearer $TOKEN"
+
+# Add a stdio server with environment variables
+claude mcp add -e API_KEY=xxx my-server -- npx my-mcp-server
+
+# Add to user scope (available across all projects)
+claude mcp add --scope user my-server -- npx my-mcp-server
+```
+
+---
+
+### `claude login`
+
+Sign in with your Anthropic account, or switch accounts if already authenticated.
+
+```bash
+claude login
+```
+
+<Note>
+This command can be disabled by setting the `DISABLE_LOGIN_COMMAND` environment variable.
+</Note>
+
+---
+
+### `claude logout`
+
+Sign out of your current Anthropic account.
+
+```bash
+claude logout
+```
+
+---
+
+### `claude model`
+
+Set the AI model used by Claude Code. Displays the currently active model.
+
+```bash
+claude model
+claude model <model-name>
+```
+
+**Example:**
+
+```bash
+claude model sonnet
+claude model claude-sonnet-4-6
+```
+
+---
+
+### `claude memory`
+
+Manage Claude Code's persistent memory (CLAUDE.md files).
+
+```bash
+claude memory
+```
+
+Opens an interactive panel for viewing and editing memory files.
+
+---
+
+### `claude doctor`
+
+Diagnose and verify your Claude Code installation and settings. Checks installation type, version, update permissions, and configuration.
+
+```bash
+claude doctor
+```
+
+The doctor screen reports:
+
+- Installation type (`npm-global`, `npm-local`, `native`, `package-manager`, `development`)
+- Installed version and installation path
+- Auto-update status and permissions
+- Multiple installation conflicts
+- ripgrep status and mode (`system`, `builtin`, `embedded`)
+- Shell configuration warnings
+
+<Note>
+This command can be disabled by setting the `DISABLE_DOCTOR_COMMAND` environment variable.
+</Note>
+
+---
+
+### `claude upgrade`
+
+Upgrade Claude Code to the latest version.
+
+```bash
+claude upgrade
+```
+
+---
+
+### `claude commit`
+
+Generate and create a git commit using Claude to write the commit message.
+
+```bash
+claude commit
+```
+
+---
+
+### `claude review`
+
+Run an AI code review on the current changes.
+
+```bash
+claude review
+```
+
+---
+
+### `claude status`
+
+Show the current status of Claude Code, including active sessions and MCP servers.
+
+```bash
+claude status
+```
+
+---
+
+### `claude init`
+
+Initialize Claude Code in the current project directory. Creates a `CLAUDE.md` file with project context.
+
+```bash
+claude init
+```
+
+---
+
+### `claude version`
+
+Print the installed version of Claude Code.
+
+```bash
+claude version
+```
+
+---
+
+### `claude install`
+
+Install Claude Code or components interactively.
+
+```bash
+claude install
+```
+
+---
+
+### `claude theme`
+
+Change the terminal color theme for Claude Code.
+
+```bash
+claude theme
+```
+
+---
+
+### `claude keybindings`
+
+Configure keyboard shortcuts for Claude Code.
+
+```bash
+claude keybindings
+```
+
+---
+
+### `claude plugin`
+
+Manage Claude Code plugins from the marketplace.
+
+```bash
+claude plugin
+```
+
+---
+
+### `claude skills`
+
+View and manage Claude Code skills (slash commands).
+
+```bash
+claude skills
+```
+
+---
+
+### `claude hooks`
+
+Configure lifecycle hooks that run before or after tool executions.
+
+```bash
+claude hooks
+```
+
+---
+
+### `claude session`
+
+Manage and inspect Claude Code sessions.
+
+```bash
+claude session
+```
+
+---
+
+### `claude resume`
+
+Open the interactive session resume picker.
+
+```bash
+claude resume
+```
+
+Equivalent to `claude --resume`.
+
+---
+
+### `claude export`
+
+Export a conversation transcript.
+
+```bash
+claude export
+```

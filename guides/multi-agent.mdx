@@ -1,0 +1,176 @@
+---
+title: 'Multi-agent orchestration'
+description: 'Spawn sub-agents, run parallel workstreams, and coordinate complex tasks across isolated environments with Claude Code.'
+---
+
+Claude Code can orchestrate networks of AI agents to tackle tasks that benefit from parallelism, isolation, or specialization. The orchestration layer is built around the `Agent` tool (internally `AGENT_TOOL_NAME = 'Agent'`, legacy wire name `LEGACY_AGENT_TOOL_NAME = 'Task'`), which lets a parent Claude instance spawn child agents, assign them work, and collect results.
+
+## The Agent tool
+
+When Claude decides to delegate work, it emits an `Agent` tool-use block with the following key parameters (defined in `src/tools/AgentTool/AgentTool.tsx`):
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `description` | string | Short (3–5 word) label for the task |
+| `prompt` | string | Full instructions for the sub-agent |
+| `subagent_type` | string (optional) | Name of a specialized built-in agent |
+| `model` | `sonnet` \| `opus` \| `haiku` (optional) | Model override; inherits from parent if omitted |
+| `isolation` | `worktree` (optional) | Run the agent in an isolated git worktree |
+| `cwd` | string (optional) | Absolute path override for all filesystem ops |
+| `run_in_background` | boolean (optional) | Return immediately; get notified on completion |
+| `name` | string (optional) | Addressable name for `SendMessage` while running |
+
+### Basic agent spawn
+
+```
+Agent(
+  description="Refactor auth module",
+  prompt="Refactor src/auth/ to use the new token service. Write tests. Do not touch any other files.",
+  model="sonnet"
+)
+```
+
+The parent waits for the agent to finish (unless `run_in_background: true`) and receives a structured result that includes the agent's output and a summary of actions taken.
+
+## Built-in one-shot agents
+
+Two built-in agents are designated *one-shot* — they run to completion and return a report without the parent sending follow-up messages. This saves tokens on high-frequency operations:
+
+```typescript
+// src/tools/AgentTool/constants.ts
+export const ONE_SHOT_BUILTIN_AGENT_TYPES: ReadonlySet<string> = new Set([
+  'Explore',
+  'Plan',
+])
+```
+
+- **Explore** — rapidly maps a codebase, directory, or topic and returns a structured summary.
+- **Plan** — produces a step-by-step implementation plan before any code is written.
+
+## Isolation modes
+
+### Worktree isolation
+
+Pass `isolation: "worktree"` to give an agent a private git worktree. The agent checks out a new branch, does its work, and the worktree is cleaned up automatically when the agent finishes.
+
+```
+Agent(
+  description="Add payment feature",
+  prompt="Implement Stripe checkout. Create a PR-ready branch.",
+  isolation="worktree"
+)
+```
+
+This is useful when multiple agents work on the same repository in parallel — each gets its own working tree so they cannot interfere with each other.
+
+<Warning>
+`isolation: "worktree"` and `cwd` are mutually exclusive. Use `cwd` only when you need the agent to operate in an existing directory that is not the current project root.
+</Warning>
+
+### Background agents
+
+Set `run_in_background: true` to dispatch an agent without blocking the parent turn. Claude Code will notify you when the agent completes.
+
+```
+Agent(
+  description="Run full test suite",
+  prompt="Run all tests, collect failures, and write a summary to test-report.md.",
+  run_in_background=true
+)
+```
+
+Background agents are automatically enabled after 120 seconds of elapsed time (configurable via `CLAUDE_AUTO_BACKGROUND_TASKS=true`). You can disable all background task behavior by setting `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=true`.
+
+## Coordinator mode
+
+Coordinator mode (`CLAUDE_CODE_COORDINATOR_MODE=true`) activates a specialized agent topology where Claude acts as a pure orchestrator: it does not edit files or run shell commands directly, but instead delegates all implementation work to sub-agents via `TeamCreate`, `TeamDelete`, and `SendMessage` tools.
+
+```typescript
+// src/coordinator/coordinatorMode.ts
+export function isCoordinatorMode(): boolean {
+  if (feature('COORDINATOR_MODE')) {
+    return isEnvTruthy(process.env.CLAUDE_CODE_COORDINATOR_MODE)
+  }
+  return false
+}
+```
+
+In coordinator mode the available tool set is restricted to orchestration primitives:
+
+- `Agent` — spawn sub-agents
+- `SendMessage` — send a message to a named running agent
+- `TeamCreate` / `TeamDelete` — manage teams of agents
+- `Read`, `Bash` (read-only) — gather context to inform delegation decisions
+
+This makes the coordinator's reasoning transparent and auditable: every action in the codebase can be traced to a specific sub-agent invocation.
+
+## Swarm mode (teammate agents)
+
+Swarm mode runs multiple Claude instances side-by-side in tmux panes, with each instance visible as a separate panel. This is controlled by constants in `src/utils/swarm/constants.ts`:
+
+```typescript
+export const TEAM_LEAD_NAME = 'team-lead'
+export const SWARM_SESSION_NAME = 'claude-swarm'
+export const SWARM_VIEW_WINDOW_NAME = 'swarm-view'
+export const TMUX_COMMAND = 'tmux'
+```
+
+### Relevant environment variables
+
+| Variable | Purpose |
+|----------|---------|
+| `CLAUDE_CODE_TEAMMATE_COMMAND` | Override the binary used to spawn teammate instances |
+| `CLAUDE_CODE_AGENT_COLOR` | Assign a display color to a spawned teammate pane |
+| `CLAUDE_CODE_PLAN_MODE_REQUIRED` | Require plan approval before a teammate writes any code |
+
+### Spawning a teammate
+
+Teammates are sibling processes rather than in-process sub-agents. The parent uses `spawnTeammate` (from `src/tools/shared/spawnMultiAgent.ts`) to start a new Claude process and optionally sets a `mode` on it:
+
+```
+Agent(
+  description="Parallel feature branch",
+  prompt="Implement the search indexer on a new worktree branch.",
+  isolation="worktree",
+  mode="plan"   # teammate must get plan approval before implementation
+)
+```
+
+## In-process vs. remote agents
+
+By default, sub-agents run in the same process as the parent (in-process agents). In some deployment configurations, agents can be dispatched to remote compute environments. Remote agents always run in the background and have their own session URLs for monitoring.
+
+<Note>
+Remote agent support (`isolation: "remote"`) is available in specific deployment configurations only. In-process agents with worktree isolation cover the majority of parallelism use cases.
+</Note>
+
+## Permission propagation
+
+Sub-agents inherit the permission context of their parent. The `permissionModeSchema` governs what a spawned agent is allowed to do:
+
+- **Default** — inherits parent permissions
+- **`plan`** — agent must present a plan and receive approval before making changes
+- **bypass** — only available if the parent session has bypass permissions accepted
+
+Deny rules set on the parent (via `getDenyRuleForAgent`) propagate to all sub-agents. This means if a user has blocked an agent from running `git push`, no sub-agent spawned in that session can run `git push` either.
+
+## Orchestrating complex tasks
+
+<Steps>
+  <Step title="Break the task into independent subtasks">
+    Identify which parts of the work can proceed in parallel and which have dependencies. For example, writing tests and writing documentation can be parallelized; running the test suite depends on tests being written first.
+  </Step>
+  <Step title="Choose isolation level">
+    Use `isolation: "worktree"` for subtasks that modify the repository. Use `cwd` for tasks scoped to a specific subdirectory. Use neither for pure analysis or read-only tasks.
+  </Step>
+  <Step title="Spawn agents with precise prompts">
+    Write `prompt` values that are fully self-contained — include filenames, interfaces, and acceptance criteria. Sub-agents do not share conversation history with the parent.
+  </Step>
+  <Step title="Collect and integrate results">
+    Each agent returns a result. The parent agent synthesizes these results, resolves any conflicts (e.g., merge worktree branches), and presents a unified outcome to the user.
+  </Step>
+</Steps>
+
+<Tip>
+Give background agents descriptive `name` values so you can send follow-up messages to them with `SendMessage(to: "agent-name", ...)` while they run.
+</Tip>

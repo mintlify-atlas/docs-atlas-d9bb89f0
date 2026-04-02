@@ -1,0 +1,260 @@
+---
+title: "Installation"
+description: "System requirements, installation methods, authentication setup, and uninstalling Claude Code."
+---
+
+## System requirements
+
+| Requirement | Minimum version |
+|---|---|
+| Node.js | 18.0.0 |
+| Operating system | macOS, Linux, WSL2 (Windows) |
+| Architecture | x64 or arm64 |
+
+<Note>
+  Native binaries are available for macOS (x64 and arm64), Linux (x64, arm64, and musl variants), and Windows (x64, arm64). The npm package selects the correct binary automatically based on your platform and architecture.
+</Note>
+
+Windows users must run Claude Code inside WSL2. A native Windows build (`.exe`) is available but remains experimental — WSL2 provides a more stable experience for most workflows.
+
+---
+
+## Installation methods
+
+<Tabs>
+  <Tab title="Global npm (recommended)">
+    Install the `@anthropic-ai/claude-code` package globally so the `claude` binary is available in your `PATH`:
+
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
+
+    Verify the installation:
+
+    ```bash
+    claude --version
+    ```
+
+    **When to use this method:** Most users should start here. A global install makes `claude` available in every project without any per-project configuration.
+
+    <Tip>
+      If npm reports a permission error, configure a user-writable npm prefix rather than using `sudo`. With `nvm` or `fnm`, this is already handled for you.
+    </Tip>
+  </Tab>
+  <Tab title="Local npm (per-project)">
+    Add Claude Code as a dev dependency in a specific project:
+
+    ```bash
+    npm install --save-dev @anthropic-ai/claude-code
+    ```
+
+    Run it via npx or add a script to `package.json`:
+
+    ```bash
+    npx claude
+    ```
+
+    ```json package.json
+    {
+      "scripts": {
+        "ai": "claude"
+      }
+    }
+    ```
+
+    **When to use this method:** Useful when you want to pin a specific version per project, or when running Claude Code in CI pipelines.
+  </Tab>
+  <Tab title="Native installer (in-app)">
+    Once Claude Code is running, you can switch from the npm-based installation to a self-contained native binary. From inside the REPL, run:
+
+    ```
+    /install
+    ```
+
+    Or from the terminal:
+
+    ```bash
+    claude install
+    ```
+
+    The native installer:
+    - Downloads the appropriate binary for your platform and architecture
+    - Places it at `~/.local/bin/claude` (Linux/macOS) or `%USERPROFILE%\.local\bin\claude.exe` (Windows)
+    - Configures your shell (`~/.bashrc`, `~/.zshrc`, etc.) to include the install directory in `PATH`
+    - Removes the old npm installation automatically
+
+    You can target a specific release channel:
+
+    ```bash
+    claude install latest   # Most recent release (default)
+    claude install stable   # Latest stable release
+    claude install 2.1.88   # Specific version
+    ```
+
+    <Note>
+      The native installer stores versioned binaries under `~/.local/share/claude/versions/` and uses a symlink at `~/.local/bin/claude` to point to the active version. Up to two previous versions are retained automatically.
+    </Note>
+  </Tab>
+</Tabs>
+
+---
+
+## Verifying the installation
+
+After installing, confirm the binary is accessible and check the version:
+
+```bash
+claude --version
+```
+
+If `claude` is not found, your shell's `PATH` may not include the npm global bin directory. Find it with:
+
+```bash
+npm bin -g
+```
+
+Add the output path to your shell profile and restart your terminal.
+
+---
+
+## Authentication setup
+
+Claude Code requires credentials to call the Anthropic API. Two methods are supported.
+
+### OAuth login
+
+Run the login command to authenticate with your Anthropic account through a browser:
+
+```bash
+claude login
+```
+
+A browser window opens for the OAuth flow. After you approve access, your credentials are stored securely in your system keychain (macOS Keychain on macOS, the Secret Service on Linux). The stored token is refreshed automatically — you do not need to repeat the login step.
+
+To switch accounts later, run `claude login` again or use the `/login` slash command from inside the REPL.
+
+### API key
+
+Set the `ANTHROPIC_API_KEY` environment variable to authenticate with a key from the [Anthropic Console](https://console.anthropic.com):
+
+<Tabs>
+  <Tab title="macOS / Linux">
+    Add to your shell profile (`~/.zshrc`, `~/.bashrc`, etc.):
+
+    ```bash
+    export ANTHROPIC_API_KEY=sk-ant-...
+    ```
+
+    Then reload your shell:
+
+    ```bash
+    source ~/.zshrc
+    ```
+  </Tab>
+  <Tab title="WSL2 / Windows">
+    Add to your WSL2 shell profile (`~/.bashrc` or `~/.zshrc`):
+
+    ```bash
+    export ANTHROPIC_API_KEY=sk-ant-...
+    ```
+
+    To make the key available to processes launched from Windows, you can also set it as a Windows environment variable in **System Properties → Environment Variables**.
+  </Tab>
+  <Tab title="CI / automation">
+    Set the environment variable in your CI provider's secret management system and pass it to the job:
+
+    ```bash
+    # GitHub Actions example
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    ```
+
+    Run Claude Code in non-interactive mode with the `--print` flag to emit output to stdout without starting a REPL:
+
+    ```bash
+    claude --print "Summarize the changes in the last commit"
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  When `ANTHROPIC_API_KEY` is present in the environment, OAuth login is disabled and the key takes precedence. Do not set both simultaneously unless you intend the API key to be authoritative.
+</Warning>
+
+### Third-party API providers
+
+Claude Code also supports routing requests through Amazon Bedrock, Google Cloud Vertex AI, and Foundry. Set the corresponding environment variable to enable these providers:
+
+| Provider | Environment variable |
+|---|---|
+| Amazon Bedrock | `CLAUDE_CODE_USE_BEDROCK=1` |
+| Google Vertex AI | `CLAUDE_CODE_USE_VERTEX=1` |
+| Foundry | `CLAUDE_CODE_USE_FOUNDRY=1` |
+
+When any of these variables is set, OAuth login is automatically disabled and you are responsible for providing valid credentials for the respective platform.
+
+---
+
+## Upgrading
+
+To upgrade to the latest version via npm:
+
+```bash
+npm update -g @anthropic-ai/claude-code
+```
+
+If you used the native installer, run:
+
+```bash
+claude install latest
+```
+
+Or from inside the REPL:
+
+```
+/install latest
+```
+
+You can also use the `/upgrade` command to open the Claude.ai upgrade page and re-authenticate with a new subscription tier in one step:
+
+```
+/upgrade
+```
+
+---
+
+## Uninstalling
+
+<Tabs>
+  <Tab title="npm global install">
+    Remove the package and the `claude` binary:
+
+    ```bash
+    npm uninstall -g @anthropic-ai/claude-code
+    ```
+  </Tab>
+  <Tab title="Native installer">
+    Remove the binary and all versioned files:
+
+    ```bash
+    rm ~/.local/bin/claude
+    rm -rf ~/.local/share/claude
+    rm -rf ~/.cache/claude
+    rm -rf ~/.local/state/claude
+    ```
+
+    On Windows (WSL2), adjust the paths to match your `$HOME` directory.
+
+    You may also want to remove the `PATH` entry that the installer added to your shell profile.
+  </Tab>
+</Tabs>
+
+To remove stored credentials, delete the Claude configuration directory:
+
+```bash
+rm -rf ~/.claude
+```
+
+<Warning>
+  Deleting `~/.claude` removes your session history, settings, and any stored OAuth tokens. This action cannot be undone.
+</Warning>

@@ -1,0 +1,94 @@
+---
+title: WebFetch tool
+description: Fetch and analyze web page content using a secondary AI model to extract relevant information.
+---
+
+The WebFetch tool retrieves content from a URL, converts the HTML to Markdown, and processes it with a secondary AI model using your supplied prompt. It is the primary way Claude reads external web pages, API documentation, or any publicly accessible URL.
+
+<Note>
+  If an MCP-provided web fetch tool is available in your session, Claude will prefer it over the built-in WebFetch tool, as it may have fewer access restrictions.
+</Note>
+
+## Parameters
+
+<ParamField path="url" type="string" required>
+  The fully-formed URL to fetch. Must be a valid URL with a scheme (`https://` or `http://`). HTTP URLs are automatically upgraded to HTTPS before the request is made.
+</ParamField>
+
+<ParamField path="prompt" type="string" required>
+  Instructions for the secondary model describing what information to extract from the fetched page. For example: `"What are the rate limits for this API?"` or `"Summarize the installation steps."` The model's response to this prompt is what gets returned as the tool result.
+</ParamField>
+
+## Behavior
+
+**HTML to Markdown conversion:** The fetched page's HTML is converted to Markdown before being passed to the secondary model. This strips navigation, ads, and other boilerplate and leaves structured text that the model can reason over more effectively.
+
+**Secondary model processing:** A small, fast AI model processes the Markdown content using your `prompt`. The result is a synthesized answer, not the raw page content. For very large pages, the content may be summarized before processing.
+
+**HTTP → HTTPS upgrade:** HTTP URLs are silently upgraded to HTTPS. There is no way to force a plain HTTP fetch.
+
+**Redirect handling:** When a URL redirects to a different hostname, the tool does not follow the redirect automatically. Instead, it returns a message informing you of the redirect URL. You must make a new WebFetch call with that URL to fetch the content.
+
+**15-minute cache:** Fetched pages are cached for 15 minutes. If you call WebFetch with the same URL twice within that window, the second call returns the cached result without making a new network request.
+
+**Size limits:** Very large pages are truncated before being passed to the secondary model. The maximum processed content size is approximately 100,000 characters.
+
+**Read-only:** The tool only reads web content. It does not submit forms, follow authentication flows, or modify any remote state.
+
+**GitHub URLs:** For GitHub resources (pull requests, issues, repository content), prefer using the `gh` CLI via the [Bash tool](/tools/bash) instead of WebFetch. Commands like `gh pr view`, `gh issue view`, and `gh api` return structured data more reliably than scraping GitHub's web UI.
+
+## Permission requirements
+
+Claude prompts you for permission before fetching any domain that has not been pre-approved. You can configure domain-level allow rules to pre-approve specific hostnames. The permission key format is `domain:<hostname>` — for example, `domain:docs.example.com`.
+
+Pre-approved domains (Anthropic's own documentation, common development references) receive less restrictive content handling. All other domains apply a 125-character quote limit on exact language from the source to respect copyright.
+
+## Examples
+
+**Fetch API documentation and ask a specific question:**
+
+```json
+{
+  "url": "https://docs.stripe.com/api/payment_intents",
+  "prompt": "What parameters are required to create a PaymentIntent?"
+}
+```
+
+**Read a package's changelog:**
+
+```json
+{
+  "url": "https://github.com/colinhacks/zod/blob/main/CHANGELOG.md",
+  "prompt": "What breaking changes were introduced in v4?"
+}
+```
+
+**Check a library's installation instructions:**
+
+```json
+{
+  "url": "https://tailwindcss.com/docs/installation",
+  "prompt": "Summarize the steps to install Tailwind CSS in a Vite project."
+}
+```
+
+**Example output:**
+
+```
+To create a PaymentIntent, the following parameters are required:
+
+- `amount` (integer): The amount in the smallest currency unit (e.g., cents for USD).
+- `currency` (string): Three-letter ISO currency code (e.g., "usd").
+
+Optional but commonly used:
+- `payment_method_types` (array): Defaults to ["card"] if omitted.
+- `confirm` (boolean): Set to true to confirm immediately on creation.
+```
+
+## Notes and limitations
+
+- The tool returns the secondary model's processed answer, not the raw HTML or Markdown of the page.
+- Redirects to a different hostname are not followed automatically — you must make a new call with the redirect URL.
+- Pages that require authentication, JavaScript rendering, or session cookies cannot be fetched.
+- The 15-minute cache applies per URL. Cache entries are not shared across separate Claude Code sessions.
+- For GitHub content, `gh api` or `gh pr view` is more reliable than WebFetch.

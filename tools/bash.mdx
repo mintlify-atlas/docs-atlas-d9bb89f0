@@ -1,0 +1,111 @@
+---
+title: Bash tool
+description: Execute shell commands in a persistent working directory with configurable timeouts and optional sandbox enforcement.
+---
+
+The Bash tool runs shell commands on your local machine and returns their output. Claude uses it to run build systems, git commands, package managers, test suites, and any other terminal operation. The working directory persists between calls, but shell state (environment variables set mid-session, `cd` calls) does not carry over.
+
+<Warning>
+  The Bash tool can execute arbitrary commands. Claude follows your configured permission rules and sandbox settings before running any command. Review the [permissions](/concepts/permissions) documentation to understand how to restrict what commands can run.
+</Warning>
+
+## Parameters
+
+<ParamField path="command" type="string" required>
+  The shell command to execute. Multi-line commands are not supported — chain commands with `&&` or `;` instead. File paths containing spaces must be quoted with double quotes.
+</ParamField>
+
+<ParamField path="timeout" type="number">
+  Maximum time to wait for the command to complete, in milliseconds. Defaults to 120,000 ms (2 minutes). The maximum allowed value is 600,000 ms (10 minutes). Commands that exceed the timeout are terminated.
+</ParamField>
+
+<ParamField path="description" type="string">
+  A short human-readable description of what the command does. Shown in the terminal UI so you can review what Claude intends to run before approving it.
+</ParamField>
+
+<ParamField path="run_in_background" type="boolean">
+  When `true`, the command runs in the background. Claude does not wait for it to finish and will be notified when it completes. Use this for long-running servers or build watchers when you do not need the output immediately. Do not append `&` to the command when using this parameter.
+</ParamField>
+
+<ParamField path="dangerouslyDisableSandbox" type="boolean">
+  When sandbox mode is active, set this to `true` to run a specific command outside the sandbox. Claude will prompt you for permission before using this flag. Only set this when a command fails due to sandbox restrictions and you have verified the cause.
+</ParamField>
+
+## Behavior
+
+Claude executes the command in a shell initialized from your profile (`bash` or `zsh`). The working directory carries over between calls, but exported variables and other shell state do not persist.
+
+**Timeouts:** The default timeout is 2 minutes. You can raise it up to 10 minutes per call. Commands that exceed the limit are killed and an error is returned.
+
+**Output limits:** stdout and stderr are captured and returned as a combined string. Very large outputs are truncated at a threshold (roughly 20 KB) to avoid filling Claude's context window.
+
+**cd does not persist:** Running `cd /some/path` in one Bash call does not affect the working directory in the next call. Use absolute paths or pass `workdir` context explicitly.
+
+**Background execution:** Commands launched with `run_in_background: true` are registered as background tasks. You are notified when they finish — there is no need to poll with `sleep`.
+
+**Preferred alternatives:** Claude's prompt actively steers away from using Bash for operations that have dedicated tools. Read files with the [Read tool](/tools/file-read), search with [Grep](/tools/grep) or [Glob](/tools/glob), and edit files with the [Edit tool](/tools/file-edit).
+
+## Permission requirements
+
+Every Bash invocation goes through Claude's permission system before execution. You can configure permission rules to:
+
+- Allow or deny specific commands or command prefixes
+- Require confirmation for destructive operations (`rm`, `git push --force`, etc.)
+- Restrict which directories commands may read from or write to
+
+When sandbox mode is enabled, the tool additionally enforces filesystem and network access controls at the OS level. See [permissions](/concepts/permissions) for configuration details.
+
+<Note>
+  Claude never skips git hooks (`--no-verify`) or GPG signing (`--no-gpg-sign`) unless you explicitly request it.
+</Note>
+
+## Examples
+
+**Run a test suite:**
+
+```json
+{
+  "command": "npm test -- --reporter=verbose",
+  "timeout": 300000,
+  "description": "Run Jest tests with verbose output"
+}
+```
+
+**Chain git operations:**
+
+```json
+{
+  "command": "git add src/auth.ts && git status",
+  "description": "Stage auth changes and confirm staging area"
+}
+```
+
+**Start a dev server in the background:**
+
+```json
+{
+  "command": "npm run dev",
+  "run_in_background": true,
+  "description": "Start Vite dev server"
+}
+```
+
+**Example output:**
+
+```
+PASS src/auth.test.ts
+  Authentication
+    ✓ returns 401 for missing token (12 ms)
+    ✓ returns 200 for valid JWT (8 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       2 passed, 2 total
+```
+
+## Notes and limitations
+
+- Shell state (aliases, exported variables, `cd`) does not persist between separate Bash calls. Use absolute paths.
+- Commands that produce binary output may not render correctly in the terminal.
+- The `find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, and `echo` commands work, but Claude prefers the dedicated tools for these operations because they provide better permission integration and UI rendering.
+- Interactive commands that require stdin input (e.g., `git rebase -i`, `git add -i`) are not supported.
+- When sandbox mode is active, commands must use `$TMPDIR` for temporary files instead of `/tmp` directly.

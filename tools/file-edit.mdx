@@ -1,0 +1,105 @@
+---
+title: Edit tool
+description: Perform exact string replacements in files with precise diff-based updates.
+---
+
+The Edit tool replaces an exact string in a file with a new string. It is the preferred way to modify existing files because it sends only the changed portion rather than rewriting the entire file. Every edit is validated against the current file contents before being applied.
+
+<Warning>
+  You must use the [Read tool](/tools/file-read) at least once on the target file before calling Edit. The tool will return an error if you attempt to edit a file you have not read in the current conversation.
+</Warning>
+
+## Parameters
+
+<ParamField path="file_path" type="string" required>
+  Absolute path to the file to modify. Relative paths are not accepted. Tilde expansion (`~`) is supported.
+</ParamField>
+
+<ParamField path="old_string" type="string" required>
+  The exact text to find and replace. Must match the file content character-for-character, including whitespace and indentation. The string must appear exactly once in the file unless `replace_all` is set to `true`.
+</ParamField>
+
+<ParamField path="new_string" type="string" required>
+  The text to substitute in place of `old_string`. Must differ from `old_string` — the tool rejects no-op edits where both strings are identical.
+</ParamField>
+
+<ParamField path="replace_all" type="boolean">
+  When `true`, every occurrence of `old_string` in the file is replaced with `new_string`. Defaults to `false`. Use this when renaming a variable or fixing a repeated pattern across the file.
+</ParamField>
+
+## Behavior
+
+**Exact matching:** The tool performs a literal string search. There is no fuzzy matching or whitespace normalization. When copying text from the Read tool output, preserve indentation exactly as it appears after the line-number prefix (`<line number>: <content>`). Never include the line-number prefix itself in `old_string` or `new_string`.
+
+**Uniqueness requirement:** If `old_string` appears more than once in the file and `replace_all` is `false`, the edit fails with an error asking you to either widen the context string to make it unique or use `replace_all: true`.
+
+**Stale file guard:** The tool tracks file modification times. If the file changes on disk between your last Read and the Edit call, the operation is rejected with a `FILE_UNEXPECTEDLY_MODIFIED` error. Read the file again to get the latest contents before retrying.
+
+**File size limit:** Files larger than 1 GiB cannot be edited with this tool.
+
+**LSP integration:** After a successful edit, Claude Code notifies any running Language Server Protocol servers about the change so diagnostics stay up to date.
+
+## Permission requirements
+
+The Edit tool checks write permissions before applying any change. Permission rules can be configured to:
+
+- Allow edits to specific paths or glob patterns
+- Require confirmation before writing to sensitive files (e.g., settings files, credential stores)
+- Block edits entirely for certain directories
+
+See [permissions](/concepts/permissions) for configuration details.
+
+## Examples
+
+**Fix a bug in a TypeScript function:**
+
+```json
+{
+  "file_path": "/home/user/project/src/auth.ts",
+  "old_string": "if (token === null) {\n    return false\n  }",
+  "new_string": "if (token === null || token === undefined) {\n    return false\n  }"
+}
+```
+
+**Rename a variable throughout a file:**
+
+```json
+{
+  "file_path": "/home/user/project/src/config.ts",
+  "old_string": "const baseUrl",
+  "new_string": "const apiBaseUrl",
+  "replace_all": true
+}
+```
+
+**Update an import path:**
+
+```json
+{
+  "file_path": "/home/user/project/src/index.ts",
+  "old_string": "import { fetchUser } from './api/user'",
+  "new_string": "import { fetchUser } from './services/user'"
+}
+```
+
+**Example success response:**
+
+```
+The file has been updated. Here is a git diff of the changes made:
+
+--- a/src/auth.ts
++++ b/src/auth.ts
+@@ -12,7 +12,7 @@
+-  if (token === null) {
++  if (token === null || token === undefined) {
+     return false
+   }
+```
+
+## Notes and limitations
+
+- `old_string` and `new_string` must differ. Submitting identical strings is rejected.
+- The tool does not support regular expressions in `old_string` — use exact literal text. For pattern-based replacements, use the [Bash tool](/tools/bash) with `sed`.
+- For complete file rewrites, use the [Write tool](/tools/file-write) instead.
+- Prefer the Edit tool over the Write tool for incremental changes. Edit sends only the diff; Write sends the full file content.
+- Emojis are not added to files unless you explicitly request them.

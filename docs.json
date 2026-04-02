@@ -1,122 +1,97 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Claude Code",
+  "theme": "luma",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#f4e2b6",
+    "light": "#7c7c80",
+    "dark": "#1f1f20"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/1b04562f-83e7-4400-ba99-0a06a56dce9f.png",
+  "logo": {
+    "light": "https://media.brand.dev/c790dfcd-cbaf-40c2-b93b-0079e882c395.png",
+    "dark": "https://media.brand.dev/c790dfcd-cbaf-40c2-b93b-0079e882c395.png"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/ChinaSiro/claude-code-sourcemap"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/ChinaSiro/claude-code-sourcemap"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "installation"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/tools",
+              "concepts/permissions",
+              "concepts/memory",
+              "concepts/hooks"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Guides",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "guides/mcp",
+              "guides/multi-agent",
+              "guides/configuration",
+              "guides/plugins-skills"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Reference",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "reference/commands",
+              "reference/environment-variables",
+              "reference/settings-schema",
+              "reference/troubleshooting"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Tools Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Built-in Tools",
             "pages": [
-              "api-reference/introduction"
+              "tools/bash",
+              "tools/file-edit",
+              "tools/file-read",
+              "tools/file-write",
+              "tools/grep",
+              "tools/glob",
+              "tools/web-fetch",
+              "tools/web-search"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Agent & Task Tools",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "tools/agent",
+              "tools/todo-write",
+              "tools/task-management",
+              "tools/mcp-tool"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

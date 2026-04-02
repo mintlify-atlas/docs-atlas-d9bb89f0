@@ -1,0 +1,157 @@
+---
+title: Grep tool
+description: Search file contents using regular expressions, powered by ripgrep.
+---
+
+The Grep tool searches file contents using regular expressions. It is backed by [ripgrep](https://github.com/BurntSushi/ripgrep) and works correctly with Claude's permission system. Use it instead of running `grep` or `rg` directly through the [Bash tool](/tools/bash).
+
+<Tip>
+  For open-ended searches that require multiple rounds of grepping and follow-up reads, use the Agent tool instead. It can coordinate a sequence of Grep and Read calls to answer complex questions.
+</Tip>
+
+## Parameters
+
+<ParamField path="pattern" type="string" required>
+  The regular expression to search for in file contents. Uses ripgrep's regex engine (RE2-compatible). Literal braces must be escaped — for example, use `interface\{\}` to match `interface{}` in Go code.
+</ParamField>
+
+<ParamField path="path" type="string">
+  File or directory to search in. Defaults to the current working directory. Can be an absolute path to a specific file or a directory tree to search recursively.
+</ParamField>
+
+<ParamField path="glob" type="string">
+  Glob pattern to filter which files are searched (maps to `rg --glob`). Examples: `"*.js"`, `"*.{ts,tsx}"`, `"src/**/*.py"`. Use this to restrict the search to specific file types or subdirectories.
+</ParamField>
+
+<ParamField path="type" type="string">
+  File type shorthand (maps to `rg --type`). Common values: `js`, `ts`, `py`, `rust`, `go`, `java`, `css`, `html`. More efficient than `glob` for standard file types because ripgrep maintains its own type registry.
+</ParamField>
+
+<ParamField path="output_mode" type="string">
+  Controls the format of results. Defaults to `"files_with_matches"`.
+
+  - `"files_with_matches"` — returns only the paths of files that contain at least one match
+  - `"content"` — returns matching lines with optional context lines, line numbers, and offset/limit controls
+  - `"count"` — returns each matching file path with the number of matches in that file
+</ParamField>
+
+<ParamField path="-i" type="boolean">
+  Case-insensitive search (maps to `rg -i`). Defaults to `false`.
+</ParamField>
+
+<ParamField path="-n" type="boolean">
+  Show line numbers in `content` mode output (maps to `rg -n`). Defaults to `true` when `output_mode` is `"content"`.
+</ParamField>
+
+<ParamField path="-A" type="number">
+  Number of lines to show **after** each match (maps to `rg -A`). Only applies when `output_mode` is `"content"`.
+</ParamField>
+
+<ParamField path="-B" type="number">
+  Number of lines to show **before** each match (maps to `rg -B`). Only applies when `output_mode` is `"content"`.
+</ParamField>
+
+<ParamField path="-C" type="number">
+  Alias for `context`. Shows this many lines before and after each match (maps to `rg -C`). Only applies when `output_mode` is `"content"`.
+</ParamField>
+
+<ParamField path="context" type="number">
+  Number of lines to show before and after each match (maps to `rg -C`). Only applies when `output_mode` is `"content"`.
+</ParamField>
+
+<ParamField path="multiline" type="boolean">
+  Enable multiline mode so `.` matches newlines and patterns can span multiple lines (maps to `rg -U --multiline-dotall`). Defaults to `false`. Use for patterns like `struct \{[\s\S]*?field\}`.
+</ParamField>
+
+<ParamField path="head_limit" type="number">
+  Limit output to the first N lines or entries, equivalent to piping through `head -N`. Applies across all `output_mode` values. Defaults to 250. Pass `0` for unlimited output (use sparingly — large results consume significant context).
+</ParamField>
+
+<ParamField path="offset" type="number">
+  Skip the first N lines or entries before applying `head_limit`, equivalent to `tail -n +N | head -N`. Defaults to 0. Use with `head_limit` to paginate through large result sets.
+</ParamField>
+
+## Behavior
+
+**Ripgrep engine:** The tool uses ripgrep internally, not POSIX `grep`. Regex syntax follows ripgrep conventions — in particular, literal `{` and `}` must be escaped as `\{` and `\}`.
+
+**Results sorted by modification time:** Matching files are returned sorted by their last-modified timestamp (most recently modified first), consistent with how [Glob](/tools/glob) orders its results.
+
+**Default output mode:** When `output_mode` is omitted, only file paths are returned — not the matching lines themselves. Use `"content"` mode to see the actual matches.
+
+**Default head limit:** Without an explicit `head_limit`, results are capped at 250 entries to avoid filling Claude's context window. Pass `head_limit: 0` to remove the cap when you need exhaustive results.
+
+**Excluded directories:** Version control directories (`.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`) are automatically excluded from all searches.
+
+## Permission requirements
+
+The Grep tool checks read permissions before searching any path. The same path-based allow/deny rules that apply to the [Read tool](/tools/file-read) also apply here.
+
+## Examples
+
+**Find all files that import a specific module:**
+
+```json
+{
+  "pattern": "from ['\"]./auth['\"]",
+  "path": "/home/user/project/src",
+  "type": "ts",
+  "output_mode": "files_with_matches"
+}
+```
+
+**Search for a function definition with surrounding context:**
+
+```json
+{
+  "pattern": "function validateToken",
+  "path": "/home/user/project/src",
+  "output_mode": "content",
+  "-C": 3
+}
+```
+
+**Count occurrences of a pattern across all JS/TS files:**
+
+```json
+{
+  "pattern": "console\\.log",
+  "path": "/home/user/project",
+  "glob": "*.{js,ts,jsx,tsx}",
+  "output_mode": "count"
+}
+```
+
+**Case-insensitive search for a TODO comment:**
+
+```json
+{
+  "pattern": "TODO|FIXME|HACK",
+  "path": "/home/user/project/src",
+  "-i": true,
+  "output_mode": "content",
+  "head_limit": 50
+}
+```
+
+**Example output (`files_with_matches` mode):**
+
+```
+src/auth/validateToken.ts
+src/middleware/authMiddleware.ts
+src/tests/auth.test.ts
+```
+
+**Example output (`count` mode):**
+
+```
+src/auth/validateToken.ts: 3
+src/middleware/authMiddleware.ts: 1
+```
+
+## Notes and limitations
+
+- Do not invoke `grep` or `rg` directly through the Bash tool. The Grep tool has correct permission integration and richer output formatting.
+- Ripgrep regex syntax differs from POSIX `grep` in some edge cases — notably, literal braces must be escaped.
+- `output_mode: "content"` with a very broad pattern and no `head_limit` can return extremely large results. Always set a reasonable `head_limit` for exploratory searches.
+- Context line parameters (`-A`, `-B`, `-C`, `context`) are ignored when `output_mode` is not `"content"`.

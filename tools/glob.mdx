@@ -1,0 +1,99 @@
+---
+title: Glob tool
+description: Find files by name pattern using glob syntax, sorted by modification time.
+---
+
+The Glob tool finds files by name pattern. It is fast, works across any codebase size, and returns results sorted by modification time. Use it when you need to locate files by name rather than by content — for content searches, use the [Grep tool](/tools/grep).
+
+<Tip>
+  For open-ended searches that may require multiple rounds of globbing, grepping, and reading, use the Agent tool. It can coordinate a sequence of Glob and Grep calls to navigate large, unfamiliar codebases.
+</Tip>
+
+## Parameters
+
+<ParamField path="pattern" type="string" required>
+  The glob pattern to match file paths against. Supports standard glob syntax:
+  - `*` matches any sequence of characters within a path segment
+  - `**` matches any number of path segments (recursive)
+  - `?` matches any single character
+  - `{a,b}` matches either `a` or `b`
+
+  Examples: `"**/*.ts"`, `"src/**/*.test.js"`, `"*.{json,yaml}"`, `"**/index.ts"`
+</ParamField>
+
+<ParamField path="path" type="string">
+  The directory to search in. Defaults to the current working directory. Must be an absolute path to a valid directory if provided. Do not pass `"undefined"` or `"null"` — simply omit this field to use the default.
+</ParamField>
+
+## Behavior
+
+**Sorted by modification time:** Results are returned with the most recently modified files first. This makes it easy to find files you have been working on recently.
+
+**Result cap:** Results are limited to 100 files per call. The output includes a `truncated` flag indicating whether more files matched the pattern than were returned. Narrow your pattern or `path` to get more precise results when truncation occurs.
+
+**Performance:** The tool is optimized for large codebases and runs the pattern match efficiently regardless of repository size.
+
+**Read-only:** Glob never modifies files. It only returns matching file paths.
+
+## Permission requirements
+
+The Glob tool checks read permissions before searching any path. The same path-based allow/deny rules that apply to the [Read tool](/tools/file-read) apply here as well.
+
+## Examples
+
+**Find all TypeScript source files:**
+
+```json
+{
+  "pattern": "**/*.ts",
+  "path": "/home/user/project/src"
+}
+```
+
+**Find all test files in a project:**
+
+```json
+{
+  "pattern": "**/*.{test,spec}.{ts,js,tsx,jsx}",
+  "path": "/home/user/project"
+}
+```
+
+**Find all configuration files at the project root:**
+
+```json
+{
+  "pattern": "*.{json,yaml,yml,toml}",
+  "path": "/home/user/project"
+}
+```
+
+**Find all index files recursively:**
+
+```json
+{
+  "pattern": "**/index.ts"
+}
+```
+
+**Example output:**
+
+```json
+{
+  "numFiles": 3,
+  "filenames": [
+    "src/auth/index.ts",
+    "src/utils/index.ts",
+    "src/index.ts"
+  ],
+  "truncated": false,
+  "durationMs": 12
+}
+```
+
+## Notes and limitations
+
+- Results are capped at 100 files. If the `truncated` field is `true`, refine your pattern or search path.
+- The `path` parameter must be a valid directory path. Passing a file path instead of a directory will result in an error.
+- Glob matches file paths, not file contents. To search inside files, use the [Grep tool](/tools/grep).
+- Do not use the [Bash tool](/tools/bash) with `find` or `ls` for file discovery — the Glob tool has correct permission integration and better output formatting.

@@ -1,0 +1,276 @@
+---
+title: 'Model Context Protocol (MCP)'
+description: 'Connect Claude Code to external tools, data sources, and services using the Model Context Protocol.'
+---
+
+The Model Context Protocol (MCP) is an open standard that lets Claude Code communicate with external servers that expose tools and resources. MCP servers run as separate processes (or remote endpoints) and register their capabilities with Claude at startup. Once connected, Claude can invoke MCP tools the same way it invokes built-in tools like Bash or file reading.
+
+## How MCP works in Claude Code
+
+When Claude Code starts, it reads all configured MCP server entries, attempts to connect to each one, and discovers the tools and resources each server exposes. Those tools are then available for Claude to use throughout the session.
+
+Server connections have a lifecycle tracked in the session state:
+
+| Status | Meaning |
+|--------|---------|
+| `connected` | Server is reachable and tools are available |
+| `pending` | Connection attempt in progress (may retry) |
+| `failed` | Connection failed; server is unavailable |
+| `needs-auth` | Server requires OAuth or token authentication |
+| `disabled` | Server is present but toggled off by the user |
+
+## Adding MCP servers
+
+### Via the CLI
+
+The primary way to add a server is with `claude mcp add`:
+
+```bash
+# Add a stdio server (default transport)
+claude mcp add my-server -- npx my-mcp-server
+
+# Add a stdio server with environment variables
+claude mcp add -e API_KEY=xxx my-server -- npx my-mcp-server
+
+# Add an HTTP server
+claude mcp add --transport http sentry https://mcp.sentry.dev/mcp
+
+# Add an HTTP server with authorization headers
+claude mcp add --transport http corridor https://app.corridor.dev/api/mcp \
+  --header "Authorization: Bearer <token>"
+
+# Add with a specific scope
+claude mcp add --scope user my-server -- my-mcp-binary --some-flag arg1
+```
+
+The `--scope` flag controls where the server entry is stored. See [Configuration scope](#configuration-scope) below.
+
+### Via JSON config
+
+You can also manage MCP servers by editing the JSON config directly. Claude Code reads `mcpServers` from both the global settings file and the project `.claude/settings.json`.
+
+```json
+{
+  "mcpServers": {
+    "my-stdio-server": {
+      "command": "npx",
+      "args": ["my-mcp-server", "--port", "8080"],
+      "env": {
+        "API_KEY": "your-api-key"
+      }
+    },
+    "my-http-server": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer your-token"
+      }
+    },
+    "my-sse-server": {
+      "type": "sse",
+      "url": "https://mcp.example.com/events"
+    }
+  }
+}
+```
+
+## Server types
+
+Claude Code supports several transport types, defined in `src/services/mcp/types.ts`:
+
+<Tabs>
+  <Tab title="stdio">
+    The default transport. Claude Code spawns a subprocess and communicates over standard input/output.
+
+    ```json
+    {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": {
+        "NODE_ENV": "production"
+      }
+    }
+    ```
+
+    - `command` — the executable to run (required)
+    - `args` — array of arguments passed to the command
+    - `env` — additional environment variables for the subprocess
+  </Tab>
+  <Tab title="http">
+    Connects to a remote server over HTTP using the MCP streamable HTTP transport.
+
+    ```json
+    {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer sk-..."
+      }
+    }
+    ```
+
+    - `url` — the server endpoint (required)
+    - `headers` — static HTTP headers sent with every request
+    - `headersHelper` — optional shell command whose stdout provides dynamic headers
+    - `oauth` — OAuth 2.0 configuration (see [Authentication](#authentication))
+  </Tab>
+  <Tab title="sse">
+    Connects over Server-Sent Events. Useful for servers that push streaming updates.
+
+    ```json
+    {
+      "type": "sse",
+      "url": "https://mcp.example.com/events",
+      "headers": {
+        "X-Api-Key": "your-key"
+      }
+    }
+    ```
+
+    - `url` — the SSE endpoint (required)
+    - `headers` — static headers
+    - `oauth` — OAuth 2.0 configuration
+  </Tab>
+  <Tab title="ws">
+    Connects over WebSocket.
+
+    ```json
+    {
+      "type": "ws",
+      "url": "wss://mcp.example.com/ws",
+      "headers": {
+        "Authorization": "Bearer token"
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Managing servers
+
+### List configured servers
+
+```bash
+claude mcp list
+```
+
+This prints all configured MCP servers across all scopes along with their current connection status.
+
+### Remove a server
+
+```bash
+claude mcp remove <name>
+```
+
+### Enable or disable a server
+
+You can toggle a server without removing it:
+
+```bash
+# Inside a session (slash command)
+/mcp enable my-server
+/mcp disable my-server
+
+# Disable all non-IDE servers
+/mcp disable
+```
+
+Disabled servers remain in the config but their `type` is set to `disabled` in the session state. The toggle persists across restarts via the `disabledMcpServers` list in project config.
+
+### Reconnect a server
+
+If a server fails or drops its connection:
+
+```bash
+/mcp reconnect my-server
+```
+
+## Configuration scope
+
+Every MCP server entry has a `scope` that determines where it is stored and who it applies to:
+
+| Scope | Location | Applies to |
+|-------|----------|------------|
+| `local` | `.claude/settings.local.json` (gitignored) | Current project, current user only |
+| `project` | `.claude/settings.json` | Current project, shared with team |
+| `user` | `~/.claude/settings.json` | All projects for this user |
+| `enterprise` | Managed path (read-only) | All users in an org (admin-set) |
+
+<Note>
+The default scope for `claude mcp add` is `local`. Use `--scope project` to share a server configuration with your team via version control.
+</Note>
+
+## Authentication
+
+### Static headers
+
+For simple token-based authentication, pass the token as a header:
+
+```bash
+claude mcp add --transport http \
+  --header "Authorization: Bearer $MY_TOKEN" \
+  my-server https://mcp.example.com/mcp
+```
+
+### OAuth 2.0
+
+HTTP and SSE servers can use OAuth 2.0. Provide `--client-id` (and optionally `--client-secret`) when adding the server:
+
+```bash
+claude mcp add --transport http \
+  --client-id my-client-id \
+  --client-secret \
+  my-server https://mcp.example.com/mcp
+```
+
+The `--client-secret` flag prompts for the secret interactively (or reads it from `MCP_CLIENT_SECRET`). The OAuth config is stored as part of the server entry:
+
+```json
+{
+  "type": "http",
+  "url": "https://mcp.example.com/mcp",
+  "oauth": {
+    "clientId": "my-client-id",
+    "callbackPort": 8085,
+    "authServerMetadataUrl": "https://auth.example.com/.well-known/oauth-authorization-server"
+  }
+}
+```
+
+### Dynamic headers helper
+
+For tokens that must be generated at runtime (e.g., short-lived credentials), use a `headersHelper` — a shell command whose stdout is parsed as a JSON object of headers:
+
+```json
+{
+  "type": "http",
+  "url": "https://mcp.example.com/mcp",
+  "headersHelper": "my-token-generator --format json"
+}
+```
+
+## How Claude uses MCP tools
+
+<Steps>
+  <Step title="Server discovery at startup">
+    Claude Code connects to all configured, enabled MCP servers and fetches their tool and resource manifests. Each tool gets a normalized name prefixed with the server name (e.g., `mcp__my-server__search`).
+  </Step>
+  <Step title="Tool selection during a turn">
+    When Claude decides to use an MCP tool, it emits a tool-use block with the normalized name. The runtime maps that back to the original tool name and routes the call to the correct server.
+  </Step>
+  <Step title="Result injection">
+    The server's response is returned to Claude as a tool result. Claude continues reasoning with that result just as it would with any built-in tool output.
+  </Step>
+  <Step title="Resource access">
+    Beyond tools, MCP servers can expose *resources* (addressable content). Claude can read these resources via MCP context URIs configured in the project (`mcpContextUris` in project config).
+  </Step>
+</Steps>
+
+<Tip>
+You can open the MCP management UI at any time during a session by running `/mcp`. It shows connection status, available tools, and lets you toggle servers without leaving the chat.
+</Tip>
+
+## Plugin-provided MCP servers
+
+Plugins can register MCP servers that become available when the plugin is enabled. These servers carry a `pluginSource` field (e.g., `slack@anthropic`) so that policy checks can gate them correctly. See [Plugins and skills](/guides/plugins-skills) for details.

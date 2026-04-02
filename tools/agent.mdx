@@ -1,0 +1,213 @@
+---
+title: 'Agent tool'
+description: 'Spawn sub-agents to handle complex, multi-step tasks autonomously. The Agent tool (historically called Task) runs specialized subprocesses that work independently and report back with results.'
+---
+
+The `Agent` tool launches a new agent subprocess with its own system prompt, tool access, and task context. Each sub-agent runs to completion and returns a single result message. Agents are the primary mechanism for delegating complex, parallelizable work in Claude Code.
+
+<Note>
+  In earlier versions of Claude Code this tool was called `Task`. You may see `Task` in older permission rules, hook configurations, and resumed sessions — both names refer to the same tool.
+</Note>
+
+## Parameters
+
+<ParamField body="description" type="string" required>
+  A short (3–5 word) summary of what the agent will do. Shown in the terminal while the agent is running.
+</ParamField>
+
+<ParamField body="prompt" type="string" required>
+  The full task for the agent to perform. Agents start with no prior conversation context, so the prompt must be self-contained. See [Writing the prompt](#writing-the-prompt) for guidance.
+</ParamField>
+
+<ParamField body="subagent_type" type="string">
+  The type of specialized agent to use. Omit to use the `general-purpose` agent. When the fork-subagent feature is enabled, omitting this field forks the current agent (inheriting full conversation context) rather than launching a fresh one.
+</ParamField>
+
+<ParamField body="model" type="string">
+  Optional model override: `"sonnet"`, `"opus"`, or `"haiku"`. Takes precedence over the agent definition's own model frontmatter. If omitted, the agent definition's model is used, or the model is inherited from the parent.
+</ParamField>
+
+<ParamField body="run_in_background" type="boolean">
+  Set to `true` to run the agent in the background. You will be automatically notified when it completes. Do not poll or sleep while waiting. Not available when background tasks are disabled via `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`.
+</ParamField>
+
+<ParamField body="isolation" type="string">
+  Isolation mode for the agent's working environment:
+  - `"worktree"` — creates a temporary git worktree so the agent works on an isolated copy of the repository. Automatically cleaned up if no changes are made; otherwise the worktree path and branch are returned in the result.
+  - `"remote"` — launches the agent in a remote CCR environment (always runs in the background). Internal/Ant builds only.
+</ParamField>
+
+<ParamField body="cwd" type="string">
+  Absolute path to run the agent in. Overrides the working directory for all filesystem and shell operations within the agent. Mutually exclusive with `isolation: "worktree"`.
+</ParamField>
+
+<ParamField body="name" type="string">
+  A name for the spawned agent. Makes it addressable via `SendMessage({ to: name })` while it is running. Multi-agent swarm builds only.
+</ParamField>
+
+## Built-in agent types
+
+Claude Code ships with several built-in agents. Custom agents can also be defined in Markdown files loaded from the agents directory.
+
+<CardGroup cols={2}>
+  <Card title="general-purpose" icon="wand-magic-sparkles">
+    The default agent. Researches complex questions, searches large codebases, and executes multi-step tasks. Has access to all tools. Use when you're not confident the first few search attempts will find the right match.
+  </Card>
+  <Card title="Explore" icon="magnifying-glass">
+    A fast, read-only codebase exploration agent running on Haiku for speed. Finds files by glob pattern, searches content with regex, and answers questions about code. Cannot create or modify files. Specify a thoroughness level: `"quick"`, `"medium"`, or `"very thorough"`.
+  </Card>
+  <Card title="Plan" icon="diagram-project">
+    A software architect agent for designing implementation plans. Explores the codebase in read-only mode, analyzes architecture, identifies critical files, and produces step-by-step implementation strategies. Runs on the inherited model.
+  </Card>
+  <Card title="verification" icon="shield-check">
+    Verifies that implementation work is correct before you report completion. Runs builds, tests, linters, and adversarial probes to produce a `PASS`, `FAIL`, or `PARTIAL` verdict with evidence. Invoke after non-trivial changes (3+ file edits, API changes, infrastructure changes).
+  </Card>
+</CardGroup>
+
+### One-shot agents
+
+`Explore` and `Plan` are _one-shot_ agents: the parent never sends follow-up messages to them after they are spawned. They run to completion and return a single report. Claude skips the `agentId` and `SendMessage` trailer for these to reduce token usage.
+
+### Tool access
+
+Each agent definition can restrict which tools are available:
+
+| Configuration | Behavior |
+|---|---|
+| `tools: ['*']` | All tools available (general-purpose default) |
+| `tools: ['Read', 'Glob', 'Grep']` | Only the listed tools |
+| `disallowedTools: ['FileWrite', 'FileEdit']` | All tools except those listed |
+| Both allowlist and denylist | Allowlist filtered by denylist |
+
+## Permission inheritance
+
+Sub-agents inherit permissions from the parent session. The parent's permission mode, allowed/denied tool rules, and MCP server access all propagate to every agent it spawns.
+
+You can restrict a spawned teammate's permissions further using the `mode` parameter (e.g., `"plan"` to require plan approval before changes). You cannot grant an agent more permissions than the parent holds.
+
+## Worktree isolation
+
+Setting `isolation: "worktree"` gives the agent an isolated copy of the repository:
+
+<Steps>
+  <Step title="Worktree creation">
+    Claude Code creates a temporary git worktree on a new branch before the agent starts.
+  </Step>
+  <Step title="Agent execution">
+    The agent runs entirely within the worktree. Its file edits and shell commands are scoped to that copy of the repository.
+  </Step>
+  <Step title="Cleanup or handoff">
+    If the agent makes no changes, the worktree is removed automatically. If changes were made, the tool result includes the worktree path and branch name so you can review or merge them.
+  </Step>
+</Steps>
+
+<Warning>
+  `isolation: "worktree"` and `cwd` are mutually exclusive. You cannot specify both in the same call.
+</Warning>
+
+## Background agents
+
+Use `run_in_background: true` for work that is genuinely independent of what you are doing next. Claude Code automatically notifies you when a background agent completes — do not sleep, poll, or proactively check its progress.
+
+**Foreground vs. background guidance:**
+
+- **Foreground (default)**: Use when you need the agent's results before you can proceed — for example, a research agent whose findings inform your next edits.
+- **Background**: Use when you have independent work to do in parallel and do not need the agent's output immediately.
+
+Background agents auto-escalate to background mode after 120 seconds by default when the `CLAUDE_AUTO_BACKGROUND_TASKS` environment variable is set or the corresponding feature flag is enabled.
+
+## Viewing agent progress
+
+While an agent runs, its description appears in the terminal. After 2 seconds, a background hint is shown. The terminal renders:
+
+- The agent's current tool call (e.g., `Read`, `Bash`)
+- A rolling progress summary when the SDK progress summaries feature is enabled
+- A spinner with the current `activeForm` for each task in the agent's todo list
+
+Agent results are not shown directly to the user. After an agent finishes, relay its key findings in a text message.
+
+## Writing the prompt
+
+Every agent starts with no knowledge of the current conversation. Brief the agent like a colleague who just walked into the room.
+
+<Tip>
+  Include what you're trying to accomplish and why, what you've already learned or ruled out, relevant file paths and line numbers, and whether you want research or implementation.
+</Tip>
+
+A prompt checklist:
+
+- Explain the goal and its context
+- Describe what has already been tried or ruled out
+- Provide enough background for the agent to make judgment calls
+- If you need a short response, say so ("report in under 200 words")
+- For lookups, hand over the exact command. For investigations, hand over the question
+- Never write "based on your findings, fix the bug" — that delegates synthesis to the agent. Prove you understood the problem first
+
+```text Example prompt for a verification agent
+subagent_type: "verification"
+prompt: |
+  Verify that the new user registration endpoint is correct.
+
+  Context: We added POST /api/register in routes/auth.py (commit abc1234).
+  The handler validates email format, hashes the password with bcrypt, inserts
+  a row into users, and returns 201 with { userId }.
+
+  Files changed: routes/auth.py, models/user.py, tests/test_auth.py
+
+  Approach taken: added Pydantic validation, bcrypt hashing, SQLAlchemy insert.
+
+  Check that it rejects bad email formats, short passwords, and duplicate emails.
+  Run the test suite. Try at least one adversarial probe (e.g., concurrent
+  registrations with the same email). Return PASS, FAIL, or PARTIAL.
+```
+
+## When to spawn an agent
+
+**Use the Agent tool when:**
+
+- A task requires searching broadly across a large codebase and you don't know where to look
+- Work can be parallelized — launch multiple agents in a single message with multiple tool calls
+- You want the intermediate tool output isolated from your context (research, exploration)
+- You need an independent second opinion or verification pass
+
+**Do not use the Agent tool when:**
+
+- You know the exact file path — use `Read` directly
+- You are searching for a specific class or symbol — use `Glob` or `Grep`
+- The task is confined to 2–3 specific files — read them directly
+- The task is unrelated to any available agent's specialization
+
+<Note>
+  To launch multiple agents in parallel, send a single message with multiple Agent tool calls. Claude Code executes concurrent tool calls simultaneously.
+</Note>
+
+## Continuing a running agent
+
+Use `SendMessage` with the agent's ID or `name` as the `to` field to resume a previously spawned agent. The agent resumes with its full context preserved. Each fresh `Agent` invocation (with a `subagent_type`) starts without context — always provide a complete task description.
+
+## Custom agent definitions
+
+Beyond the built-in types, you can define custom agents as Markdown files in your agents directory. Each file uses YAML frontmatter to declare the agent's type, when to use it, tool access, model, and system prompt:
+
+```markdown agents/code-reviewer.md
+---
+agentType: code-reviewer
+whenToUse: Use this agent to review code for correctness, style, and security issues
+model: opus
+tools:
+  - Read
+  - Glob
+  - Grep
+  - Bash
+---
+
+You are a senior code reviewer. Review the provided code for:
+- Logic errors and edge cases
+- Security vulnerabilities
+- Adherence to project conventions
+- Test coverage gaps
+
+Report findings as a structured list with severity (critical / warning / suggestion).
+```
+
+Claude Code loads agent definitions from the agents directory and makes them available as `subagent_type` values.

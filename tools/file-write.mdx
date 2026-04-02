@@ -1,0 +1,85 @@
+---
+title: Write tool
+description: Write a file to the local filesystem, creating or fully overwriting it.
+---
+
+The Write tool creates a new file or completely overwrites an existing one. Use it when you need to create a file from scratch or when the changes are so extensive that a diff-based edit would be impractical. For incremental changes to existing files, the [Edit tool](/tools/file-edit) is preferred because it only sends the changed portion.
+
+<Warning>
+  If the target file already exists, this tool overwrites it entirely without confirmation. You must read the file first using the [Read tool](/tools/file-read) before writing to an existing file — the tool will fail if you have not read it in the current conversation.
+</Warning>
+
+## Parameters
+
+<ParamField path="file_path" type="string" required>
+  Absolute path to the file to write. Must be an absolute path — relative paths are not accepted. Tilde expansion (`~`) is supported. Parent directories must already exist; the tool does not create intermediate directories.
+</ParamField>
+
+<ParamField path="content" type="string" required>
+  The full content to write to the file. For existing files, this replaces the entire previous content. There is no partial-write mode — always pass the complete intended file contents.
+</ParamField>
+
+## Behavior
+
+**Overwrite behavior:** If a file already exists at `file_path`, it is replaced entirely. The tool records the original contents internally so a diff can be shown after the write completes.
+
+**New vs. updated files:** The output indicates whether the operation created a new file (`type: "create"`) or updated an existing one (`type: "update"`). A structured diff patch is always returned so you can review what changed.
+
+**Read-first requirement:** For existing files, you must have called the Read tool on `file_path` at least once in the current conversation. This requirement prevents accidentally overwriting files you have not inspected. The tool will return an error if the file has been modified on disk since your last read.
+
+**LSP integration:** After a successful write, Claude Code notifies any running Language Server Protocol servers so diagnostics and code intelligence stay current.
+
+**Prefer Edit for modifications:** The Write tool sends the entire file content in the tool call. For files that are hundreds or thousands of lines long, use the [Edit tool](/tools/file-edit) instead — it only transmits the changed lines and is more efficient.
+
+## Permission requirements
+
+The Write tool checks write permissions before creating or modifying any file. You can configure write permission rules to:
+
+- Require confirmation before writing to specific paths or glob patterns
+- Block writes to sensitive files or directories
+- Allow writes only within a specified set of directories
+
+See [permissions](/concepts/permissions) for configuration details.
+
+## Examples
+
+**Create a new configuration file:**
+
+```json
+{
+  "file_path": "/home/user/project/.prettierrc",
+  "content": "{\n  \"semi\": false,\n  \"singleQuote\": true,\n  \"tabWidth\": 2\n}\n"
+}
+```
+
+**Rewrite a short utility module:**
+
+```json
+{
+  "file_path": "/home/user/project/src/utils/format.ts",
+  "content": "export function formatBytes(bytes: number): string {\n  if (bytes === 0) return '0 B'\n  const k = 1024\n  const sizes = ['B', 'KB', 'MB', 'GB']\n  const i = Math.floor(Math.log(bytes) / Math.log(k))\n  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`\n}\n"
+}
+```
+
+**Example success response:**
+
+```
+New file created at /home/user/project/.prettierrc with 4 lines.
+
+--- /dev/null
++++ b/.prettierrc
+@@ -0,0 +1,4 @@
++{
++  "semi": false,
++  "singleQuote": true,
++  "tabWidth": 2
++}
+```
+
+## Notes and limitations
+
+- Parent directories must exist before calling Write. Use the [Bash tool](/tools/bash) to create them with `mkdir -p` if needed.
+- Documentation files (`.md`) and `README` files should not be created unless you explicitly request them.
+- Emojis are not included in written files unless you explicitly request them.
+- For large files that already exist, prefer the [Edit tool](/tools/file-edit) to avoid sending redundant content.
+- The Write tool does not support appending to an existing file — always pass the full intended content.

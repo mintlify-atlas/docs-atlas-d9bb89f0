@@ -1,0 +1,262 @@
+---
+title: Permissions
+description: How Claude Code's permission system controls which tools Claude can use, with modes, allow/deny rules, and per-session trust.
+---
+
+Claude Code has a layered permission system that determines whether a given tool call is allowed to run. Permissions protect your filesystem, shell, and external services from unintended changes while still letting you tune how much Claude can do autonomously.
+
+## Permission modes
+
+The **permission mode** sets the baseline trust level for an entire session. It is defined in `src/types/permissions.ts` and `src/utils/permissions/PermissionMode.ts`:
+
+```typescript
+// src/types/permissions.ts
+export const EXTERNAL_PERMISSION_MODES = [
+  'acceptEdits',
+  'bypassPermissions',
+  'default',
+  'dontAsk',
+  'plan',
+] as const
+
+export type ExternalPermissionMode = (typeof EXTERNAL_PERMISSION_MODES)[number]
+export type PermissionMode = ExternalPermissionMode | 'auto' | 'bubble'
+```
+
+<AccordionGroup>
+  <Accordion title="default — Prompt for writes and shell commands">
+    The standard interactive mode. Claude can read files freely, but any tool that writes to the filesystem or runs shell commands requires your approval unless an explicit allow rule is configured. This is the mode used when you launch `claude` without flags.
+  </Accordion>
+
+  <Accordion title="acceptEdits — Auto-approve file edits">
+    File writes (`FileWrite`, `FileEdit`, `NotebookEdit`) are approved automatically without prompting. Shell commands (`Bash`) still require approval unless they match an allow rule. Useful when you trust Claude to make changes and want to review diffs after the fact.
+  </Accordion>
+
+  <Accordion title="bypassPermissions — Skip all permission checks">
+    All tool calls are approved automatically, including shell commands. This mode is intended for fully automated, non-interactive pipelines. It is only available after you explicitly accept a one-time confirmation dialog.
+
+    <Warning>
+      `bypassPermissions` disables all safety prompts. Only use it in sandboxed or trusted environments. Claude can run arbitrary shell commands and overwrite any file in the working directory without confirmation.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="plan — Read-only planning mode">
+    File-write and shell-execution tools are blocked. Claude can read files, search the codebase, and produce a written plan, but cannot make changes. Use this mode when you want Claude to analyse and propose a course of action before any edits are made.
+  </Accordion>
+
+  <Accordion title="dontAsk — Suppress all prompts (non-interactive)">
+    Permission prompts are automatically denied instead of shown. Useful in CI environments where there is no human to respond, and you want Claude to fail fast on anything that would normally require approval rather than hanging indefinitely.
+  </Accordion>
+</AccordionGroup>
+
+You can set the default mode in `settings.json`:
+
+```json
+{
+  "permissions": {
+    "defaultMode": "acceptEdits"
+  }
+}
+```
+
+Or pass it on the CLI:
+
+```bash
+claude --permission-mode acceptEdits
+```
+
+## Permission rules
+
+Fine-grained control over individual tools is provided through **permission rules**. Rules are evaluated after the mode check and can override it in either direction.
+
+### Rule types
+
+The core types from `src/types/permissions.ts`:
+
+```typescript
+// src/types/permissions.ts
+
+export type PermissionBehavior = 'allow' | 'deny' | 'ask'
+
+export type PermissionRuleValue = {
+  toolName: string
+  ruleContent?: string  // Optional sub-content, e.g. a shell command pattern
+}
+
+export type PermissionRuleSource =
+  | 'userSettings'
+  | 'projectSettings'
+  | 'localSettings'
+  | 'flagSettings'
+  | 'policySettings'
+  | 'cliArg'
+  | 'command'
+  | 'session'
+
+export type PermissionRule = {
+  source: PermissionRuleSource
+  ruleBehavior: PermissionBehavior
+  ruleValue: PermissionRuleValue
+}
+```
+
+Each rule specifies:
+- **`toolName`** — the tool the rule applies to (e.g. `Bash`, `FileWrite`, `mcp__my-server__my-tool`)
+- **`ruleContent`** — an optional pattern that scopes the rule to specific inputs (e.g. a command prefix for Bash, or a file path glob for file tools)
+- **`ruleBehavior`** — `allow`, `deny`, or `ask`
+
+### Configuring rules in settings
+
+Rules are stored in the `permissions` object in `settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "FileRead",
+      "Glob"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "WebFetch(https://evil.example.com*)"
+    ],
+    "ask": [
+      "FileWrite(*.env)"
+    ]
+  }
+}
+```
+
+Rule strings use the format `ToolName(pattern)` where the pattern is matched against the tool input. Omitting the parentheses (e.g. just `"FileRead"`) matches all calls to that tool.
+
+### Bash permission patterns
+
+Bash rules support wildcard matching against the full shell command string. Patterns are matched using prefix and wildcard semantics:
+
+| Pattern | Matches |
+|---------|---------|
+| `Bash(git status)` | Exactly `git status` |
+| `Bash(git *)` | Any git subcommand |
+| `Bash(npm run *)` | Any npm run script |
+| `Bash(cat /etc/*)` | Reading any file in `/etc/` |
+
+<Note>
+  Wildcards in Bash rules match the command as Claude wrote it, before shell expansion. A rule for `Bash(ls *)` will match `ls -la` but not `ls;rm file`.
+</Note>
+
+## Rule sources and precedence
+
+Rules can come from multiple sources and are applied in order of specificity. The `PermissionRuleSource` type tracks where each rule originated:
+
+| Source | Location | Typical use |
+|--------|----------|-------------|
+| `policySettings` | Managed policy (read-only) | Enterprise admin-enforced rules |
+| `userSettings` | `~/.claude/settings.json` | Personal preferences across all projects |
+| `projectSettings` | `.claude/settings.json` | Project-specific rules committed to source |
+| `localSettings` | `.claude/settings.local.json` | Local overrides, not committed |
+| `session` | In-memory, current session only | Rules accepted interactively during a session |
+| `cliArg` | `--allowedTools` / `--disallowedTools` flags | One-off CLI invocations |
+
+When a tool call matches rules from multiple sources, the most restrictive rule wins: a `deny` from any source blocks the call even if another source `allow`s it.
+
+## The allowedTools project config field
+
+In addition to the full permissions schema, the legacy `allowedTools` field on `ProjectConfig` (`.claude/project.json`) stores a flat list of tool names that are always allowed for the project:
+
+```typescript
+// src/utils/config.ts
+export type ProjectConfig = {
+  allowedTools: string[]
+  // ...
+}
+```
+
+This field is equivalent to putting tool names in `permissions.allow` in `settings.json`. New projects should prefer the `settings.json` approach.
+
+## Per-session trust vs project-level trust
+
+When Claude asks for permission during a session, you can grant it for:
+- **This call only** — The rule lives in memory and is discarded when the session ends.
+- **This project** — The rule is saved to `.claude/settings.json`.
+- **Always (user-level)** — The rule is saved to `~/.claude/settings.json` and applies across all projects.
+
+The `PermissionUpdateDestination` type captures these targets:
+
+```typescript
+// src/types/permissions.ts
+export type PermissionUpdateDestination =
+  | 'userSettings'
+  | 'projectSettings'
+  | 'localSettings'
+  | 'session'
+  | 'cliArg'
+```
+
+## Additional working directories
+
+By default Claude Code's file-write and Bash path-constraint checks are scoped to the current working directory. You can expand the allowed scope with `additionalDirectories`:
+
+```json
+{
+  "permissions": {
+    "additionalDirectories": [
+      "/home/user/shared-lib",
+      "/tmp/build-output"
+    ]
+  }
+}
+```
+
+The corresponding type:
+
+```typescript
+// src/types/permissions.ts
+export type AdditionalWorkingDirectory = {
+  path: string
+  source: WorkingDirectorySource
+}
+```
+
+## The --dangerously-skip-permissions flag
+
+For fully automated headless use cases, the `--dangerously-skip-permissions` CLI flag activates `bypassPermissions` mode without the interactive confirmation dialog. This flag is intentionally verbose to make it obvious in shell scripts and CI logs.
+
+<Warning>
+  This flag removes all guardrails. It is designed for isolated CI environments and sandboxed containers. Never use it on a machine with sensitive data or credentials in the working directory.
+</Warning>
+
+```bash
+claude --dangerously-skip-permissions --print "Run the full test suite and fix any failures"
+```
+
+## Permission decision flow
+
+When a tool call arrives, the permission system evaluates it in this order:
+
+<Steps>
+  <Step title="Check deny rules">
+    If any `deny` rule matches the tool call (from any source), the call is rejected immediately and Claude receives an error message.
+  </Step>
+
+  <Step title="Check allow rules">
+    If an `allow` rule matches, the call is permitted immediately without prompting.
+  </Step>
+
+  <Step title="Check ask rules">
+    If an `ask` rule matches, the user is always prompted regardless of the current mode.
+  </Step>
+
+  <Step title="Apply the permission mode">
+    If no explicit rule matched, the active mode determines the outcome. `bypassPermissions` allows; `default` prompts for writes; `plan` blocks writes.
+  </Step>
+
+  <Step title="Fire PermissionRequest hooks">
+    Before showing the permission dialog to the user, any `PermissionRequest` hooks are executed. A hook can approve or deny the call programmatically. See [Hooks](/concepts/hooks).
+  </Step>
+
+  <Step title="Prompt the user">
+    If nothing above resolved the call, Claude Code shows a permission dialog and waits for your response.
+  </Step>
+</Steps>

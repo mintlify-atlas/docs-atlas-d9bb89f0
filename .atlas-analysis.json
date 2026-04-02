@@ -1,0 +1,115 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Claude Code",
+  "projectDescription": "An AI-powered coding CLI that runs in your terminal, combining Claude's intelligence with a rich set of tools for file editing, bash execution, web search, multi-agent orchestration, and MCP integration.",
+  "theme": "luma",
+  "primaryColor": "#f4e2b6",
+  "lightColor": "#7c7c80",
+  "darkColor": "#1f1f20",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/tools",
+              "concepts/permissions",
+              "concepts/memory",
+              "concepts/hooks"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/mcp",
+              "guides/multi-agent",
+              "guides/configuration",
+              "guides/plugins-skills"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/commands",
+              "reference/environment-variables",
+              "reference/settings-schema",
+              "reference/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Tools Reference",
+        "groups": [
+          {
+            "group": "Built-in Tools",
+            "pages": [
+              "tools/bash",
+              "tools/file-edit",
+              "tools/file-read",
+              "tools/file-write",
+              "tools/grep",
+              "tools/glob",
+              "tools/web-fetch",
+              "tools/web-search"
+            ]
+          },
+          {
+            "group": "Agent & Task Tools",
+            "pages": [
+              "tools/agent",
+              "tools/todo-write",
+              "tools/task-management",
+              "tools/mcp-tool"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Interactive terminal REPL with Claude as the AI backbone",
+    "Rich built-in tool set: Bash, FileEdit, FileRead, FileWrite, Glob, Grep, WebFetch, WebSearch",
+    "Multi-agent orchestration with sub-agent spawning and swarm mode",
+    "MCP (Model Context Protocol) server integration for extensibility",
+    "Lifecycle hooks (PreToolUse, PostToolUse, SessionStart, SessionEnd, etc.) for customization",
+    "Plugin and skills system for adding custom commands and behaviors",
+    "Fine-grained permission system with allow/deny rules per tool",
+    "TodoWrite tool for in-session task tracking",
+    "Voice interaction, Vim mode, and IDE integrations",
+    "Worktree mode for isolated per-branch development",
+    "Remote and coordinator modes for distributed agent workflows"
+  ],
+  "publicApiSurface": [
+    "BashTool — execute shell commands with sandboxing and permission checks",
+    "FileEditTool — precise string-replace edits to files",
+    "FileReadTool — read file contents with optional range",
+    "FileWriteTool — create or overwrite files",
+    "GlobTool — match files by glob pattern",
+    "GrepTool — search file contents with regex",
+    "WebFetchTool — fetch and convert web pages to markdown",
+    "WebSearchTool — search the web and return results",
+    "AgentTool — spawn and manage sub-agents",
+    "TodoWriteTool — create and manage a structured task list",
+    "MCPTool — call tools exposed by MCP servers",
+    "SkillTool — load and invoke named skills",
+    "Hooks: PreToolUse, PostToolUse, SessionStart, SessionEnd, Stop, SubagentStart, SubagentStop, PermissionRequest, PreCompact, PostCompact",
+    "Plugin system via .claude/plugins/ directories",
+    "Skills system via .claude/skills/ directories",
+    "claude config — view/set global and project configuration",
+    "claude mcp — add, remove, and list MCP servers",
+    "claude commit — generate commit messages",
+    "claude review — AI code review",
+    "claude upgrade — update to latest version"
+  ]
+}

@@ -1,0 +1,599 @@
+---
+title: 'Settings schema'
+description: 'Complete reference for all fields in Claude Code settings files, including GlobalConfig and SettingsJson.'
+---
+
+Claude Code reads settings from multiple sources layered in priority order: managed (policy) settings, user settings, project settings, and local settings. All sources share the same schema documented below.
+
+**Settings file locations:**
+
+| Scope | Path |
+|---|---|
+| User | `~/.claude/settings.json` |
+| Project | `.claude/settings.json` (checked in) |
+| Local | `.claude/settings.local.json` (not checked in) |
+| Managed | System-managed policy file |
+
+<Tip>
+Add `"$schema": "https://claude.ai/schema/settings.json"` to your settings file for IDE autocompletion and inline documentation.
+</Tip>
+
+---
+
+## SettingsJson fields
+
+These fields are defined in the `SettingsSchema` Zod schema (`src/utils/settings/types.ts`) and apply to all settings files.
+
+### Authentication
+
+<ParamField path="apiKeyHelper" type="string">
+  Path to a script that outputs authentication values. The script is called when an API key is needed and its stdout is used as the key. Sensitive — only configurable in user or managed settings.
+
+  ```json
+  { "apiKeyHelper": "~/.config/my-key-helper.sh" }
+  ```
+</ParamField>
+
+<ParamField path="awsCredentialExport" type="string">
+  Path to a script that exports AWS credentials as environment variables. Called before Bedrock API requests.
+</ParamField>
+
+<ParamField path="awsAuthRefresh" type="string">
+  Path to a script that refreshes AWS authentication tokens.
+</ParamField>
+
+<ParamField path="gcpAuthRefresh" type="string">
+  Command to refresh GCP authentication (e.g., `gcloud auth application-default login`).
+</ParamField>
+
+<ParamField path="otelHeadersHelper" type="string">
+  Path to a script that outputs OpenTelemetry headers. Called before OTEL requests.
+</ParamField>
+
+---
+
+### Model and inference
+
+<ParamField path="model" type="string">
+  Override the default model used by Claude Code for this settings scope.
+
+  ```json
+  { "model": "claude-sonnet-4-6" }
+  ```
+</ParamField>
+
+<ParamField path="availableModels" type="string[]">
+  Enterprise allowlist of models users can select. Accepts family aliases (`"opus"` allows any Opus version), version prefixes, or full model IDs. When set to an empty array, only the default model is available. When `undefined`, all models are available.
+
+  ```json
+  { "availableModels": ["claude-sonnet-4-6", "opus"] }
+  ```
+</ParamField>
+
+<ParamField path="modelOverrides" type="Record<string, string>">
+  Mapping from Anthropic model IDs to provider-specific IDs (e.g., Bedrock inference profile ARNs). Typically set in managed settings by enterprise administrators.
+
+  ```json
+  {
+    "modelOverrides": {
+      "claude-sonnet-4-6": "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-v2"
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="effortLevel" type="'low' | 'medium' | 'high'">
+  Persisted effort level for supported models.
+</ParamField>
+
+<ParamField path="alwaysThinkingEnabled" type="boolean">
+  When `false`, thinking (extended reasoning) is disabled. When `true` or absent, thinking is enabled automatically for supported models.
+</ParamField>
+
+<ParamField path="advisorModel" type="string">
+  Model to use for the server-side advisor tool.
+</ParamField>
+
+<ParamField path="fastMode" type="boolean">
+  Enable fast mode. When `true`, Claude uses faster (lower latency) responses at the cost of some quality.
+</ParamField>
+
+<ParamField path="fastModePerSessionOptIn" type="boolean">
+  When `true`, fast mode does not persist across sessions. Each session starts with fast mode off.
+</ParamField>
+
+---
+
+### Permissions
+
+<ParamField path="permissions" type="object">
+  Tool usage permission rules. Controls which operations Claude can perform without asking.
+
+  ```json
+  {
+    "permissions": {
+      "allow": ["Bash(git:*)", "Edit"],
+      "deny": ["Bash(rm:-rf*)"],
+      "ask": ["WebFetch"],
+      "defaultMode": "auto",
+      "additionalDirectories": ["/shared/data"]
+    }
+  }
+  ```
+
+  | Field | Type | Description |
+  |---|---|---|
+  | `allow` | `string[]` | Tool permission rules that are automatically approved |
+  | `deny` | `string[]` | Tool permission rules that are always blocked |
+  | `ask` | `string[]` | Tool permission rules that always prompt for confirmation |
+  | `defaultMode` | `string` | Default permission mode when Claude needs access |
+  | `disableBypassPermissionsMode` | `'disable'` | Prevent bypassing permission prompts |
+  | `additionalDirectories` | `string[]` | Extra directories included in the permission scope |
+</ParamField>
+
+<ParamField path="allowManagedPermissionRulesOnly" type="boolean">
+  When `true` (and set in managed settings), only permission rules from managed settings are respected. User, project, local, and CLI argument rules are ignored.
+</ParamField>
+
+---
+
+### MCP servers
+
+<ParamField path="enableAllProjectMcpServers" type="boolean">
+  Automatically approve all MCP servers defined in the project's `.mcp.json` file.
+</ParamField>
+
+<ParamField path="enabledMcpjsonServers" type="string[]">
+  List of MCP server names from `.mcp.json` that are approved for use.
+</ParamField>
+
+<ParamField path="disabledMcpjsonServers" type="string[]">
+  List of MCP server names from `.mcp.json` that are rejected.
+</ParamField>
+
+<ParamField path="allowedMcpServers" type="object[]">
+  Enterprise allowlist of MCP servers that can be used. Each entry must have exactly one of `serverName`, `serverCommand`, or `serverUrl`. When `undefined`, all servers are allowed. When empty, no servers are allowed. Denylist takes precedence.
+
+  ```json
+  {
+    "allowedMcpServers": [
+      { "serverName": "sentry" },
+      { "serverUrl": "https://*.internal.example.com/*" },
+      { "serverCommand": ["npx", "my-mcp-server"] }
+    ]
+  }
+  ```
+</ParamField>
+
+<ParamField path="deniedMcpServers" type="object[]">
+  Enterprise denylist of MCP servers. Same structure as `allowedMcpServers`. Denylist takes precedence over allowlist — a server on both lists is denied.
+</ParamField>
+
+<ParamField path="allowManagedMcpServersOnly" type="boolean">
+  When `true` (managed settings only), `allowedMcpServers` is only read from managed settings. Users can still add their own MCP servers, but only the admin-defined allowlist applies.
+</ParamField>
+
+---
+
+### Hooks
+
+<ParamField path="hooks" type="object">
+  Custom commands to run before or after tool executions. See the hooks documentation for the full schema.
+
+  ```json
+  {
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "Edit|Write",
+          "hooks": [{ "type": "command", "command": "prettier --write $CLAUDE_TOOL_OUTPUT" }]
+        }
+      ]
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="disableAllHooks" type="boolean">
+  Disable all hooks and status line execution.
+</ParamField>
+
+<ParamField path="allowManagedHooksOnly" type="boolean">
+  When `true` (managed settings only), only hooks from managed settings run. User, project, and local hooks are ignored.
+</ParamField>
+
+<ParamField path="allowedHttpHookUrls" type="string[]">
+  Allowlist of URL patterns that HTTP hooks may target. Supports `*` as a wildcard. When set, HTTP hooks with non-matching URLs are blocked. Arrays merge across settings sources.
+</ParamField>
+
+<ParamField path="httpHookAllowedEnvVars" type="string[]">
+  Allowlist of environment variable names that HTTP hooks may interpolate into headers. When set, each hook's effective allowed variables are the intersection with this list.
+</ParamField>
+
+---
+
+### Environment variables
+
+<ParamField path="env" type="Record<string, string>">
+  Environment variables to set for Claude Code sessions. These are applied on top of the process environment.
+
+  ```json
+  {
+    "env": {
+      "NODE_ENV": "development",
+      "MY_API_ENDPOINT": "https://api.internal.example.com"
+    }
+  }
+  ```
+
+  <Warning>
+  Variables that redirect traffic (e.g., `ANTHROPIC_BASE_URL`, proxy vars) require user confirmation when delivered via managed settings.
+  </Warning>
+</ParamField>
+
+---
+
+### Git and commits
+
+<ParamField path="includeGitInstructions" type="boolean">
+  Include built-in commit and PR workflow instructions in Claude's system prompt. Defaults to `true`.
+</ParamField>
+
+<ParamField path="attribution" type="object">
+  Customize attribution text for commits and pull requests.
+
+  ```json
+  {
+    "attribution": {
+      "commit": "Co-authored-by: Claude <noreply@anthropic.com>",
+      "pr": "Generated with Claude Code"
+    }
+  }
+  ```
+
+  Set either field to `""` (empty string) to hide attribution entirely.
+</ParamField>
+
+<ParamField path="includeCoAuthoredBy" type="boolean">
+  **Deprecated.** Use `attribution` instead. Whether to include Claude's co-authored-by line in commits and PRs. Defaults to `true`.
+</ParamField>
+
+---
+
+### File and session management
+
+<ParamField path="cleanupPeriodDays" type="number">
+  Number of days to retain chat transcripts. Defaults to `30`. Setting to `0` disables session persistence entirely — no transcripts are written and existing ones are deleted at startup.
+
+  ```json
+  { "cleanupPeriodDays": 7 }
+  ```
+</ParamField>
+
+<ParamField path="respectGitignore" type="boolean">
+  Whether the file picker respects `.gitignore` files. Defaults to `true`. Note: `.ignore` files are always respected regardless of this setting.
+</ParamField>
+
+<ParamField path="fileSuggestion" type="object">
+  Custom file suggestion configuration for `@` mention completions.
+
+  ```json
+  {
+    "fileSuggestion": {
+      "type": "command",
+      "command": "fzf --read0 < <(git ls-files)"
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="claudeMdExcludes" type="string[]">
+  Glob patterns or absolute paths of `CLAUDE.md` files to exclude from loading. Patterns use picomatch syntax.
+
+  ```json
+  {
+    "claudeMdExcludes": [
+      "/home/user/monorepo/CLAUDE.md",
+      "**/some-dir/.claude/rules/**"
+    ]
+  }
+  ```
+</ParamField>
+
+---
+
+### Worktrees
+
+<ParamField path="worktree" type="object">
+  Git worktree configuration for the `--worktree` flag.
+
+  ```json
+  {
+    "worktree": {
+      "symlinkDirectories": ["node_modules", ".cache"],
+      "sparsePaths": ["packages/core", "packages/api"]
+    }
+  }
+  ```
+
+  | Field | Type | Description |
+  |---|---|---|
+  | `symlinkDirectories` | `string[]` | Directories to symlink from main repo to worktrees, avoiding disk bloat |
+  | `sparsePaths` | `string[]` | Directories to include when creating worktrees via git sparse-checkout (cone mode) |
+</ParamField>
+
+---
+
+### Plugins and marketplace
+
+<ParamField path="enabledPlugins" type="Record<string, boolean | string[]>">
+  Enabled plugins using `plugin-id@marketplace-id` format.
+
+  ```json
+  {
+    "enabledPlugins": {
+      "formatter@anthropic-tools": true
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="pluginConfigs" type="object">
+  Per-plugin configuration including MCP server user configs, keyed by plugin ID.
+
+  ```json
+  {
+    "pluginConfigs": {
+      "my-plugin@anthropic-tools": {
+        "options": { "theme": "dark" },
+        "mcpServers": { "my-server": { "region": "us-east-1" } }
+      }
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="extraKnownMarketplaces" type="object">
+  Additional marketplaces to make available for the repository. Typically added to project `.claude/settings.json` to ensure team members have required plugin sources.
+</ParamField>
+
+<ParamField path="strictKnownMarketplaces" type="object[]">
+  Enterprise strict allowlist of marketplace sources. When set in managed settings, only these sources can be added. Checked before download — blocked sources never touch the filesystem.
+</ParamField>
+
+<ParamField path="blockedMarketplaces" type="object[]">
+  Enterprise blocklist of marketplace sources. Blocked before download.
+</ParamField>
+
+<ParamField path="strictPluginOnlyCustomization" type="boolean | string[]">
+  When set in managed settings, blocks non-plugin customization for the listed surfaces. Array form locks specific surfaces (e.g. `["skills", "hooks"]`); `true` locks all four (`skills`, `agents`, `hooks`, `mcp`); `false` is an explicit no-op.
+</ParamField>
+
+<ParamField path="pluginTrustMessage" type="string">
+  Custom message appended to the plugin trust warning shown before installation. Only read from managed (policy) settings. Useful for enterprise administrators to add organization-specific context.
+</ParamField>
+
+---
+
+### Display and UX
+
+<ParamField path="outputStyle" type="string">
+  Controls the output style for assistant responses.
+</ParamField>
+
+<ParamField path="language" type="string">
+  Preferred language for Claude responses and voice dictation. Examples: `"japanese"`, `"spanish"`.
+</ParamField>
+
+<ParamField path="syntaxHighlightingDisabled" type="boolean">
+  Disable syntax highlighting in diffs.
+</ParamField>
+
+<ParamField path="terminalTitleFromRename" type="boolean">
+  Whether `/rename` updates the terminal tab title. Defaults to `true`. Set to `false` to keep auto-generated topic titles.
+</ParamField>
+
+<ParamField path="prefersReducedMotion" type="boolean">
+  Reduce or disable animations (spinner shimmer, flash effects, etc.) for accessibility.
+</ParamField>
+
+<ParamField path="showThinkingSummaries" type="boolean">
+  Show thinking summaries in the transcript view (ctrl+o). Defaults to `false`.
+</ParamField>
+
+<ParamField path="spinnerTipsEnabled" type="boolean">
+  Whether to show tips in the loading spinner.
+</ParamField>
+
+<ParamField path="spinnerVerbs" type="object">
+  Customize spinner verbs.
+
+  ```json
+  {
+    "spinnerVerbs": {
+      "mode": "append",
+      "verbs": ["Pondering", "Deliberating"]
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="statusLine" type="object">
+  Custom status line display configuration.
+
+  ```json
+  {
+    "statusLine": {
+      "type": "command",
+      "command": "~/.config/my-status.sh",
+      "padding": 2
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="defaultShell" type="'bash' | 'powershell'">
+  Default shell for input-box `!` commands. Defaults to `'bash'` on all platforms.
+</ParamField>
+
+---
+
+### Agent
+
+<ParamField path="agent" type="string">
+  Name of an agent (built-in or custom) to use for the main thread. Applies the agent's system prompt, tool restrictions, and model.
+</ParamField>
+
+---
+
+### Remote and SSH
+
+<ParamField path="remote" type="object">
+  Remote session configuration.
+
+  ```json
+  {
+    "remote": {
+      "defaultEnvironmentId": "env-abc123"
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField path="sshConfigs" type="object[]">
+  SSH connection configurations for remote environments. Typically set in managed settings to pre-configure connections for team members.
+
+  ```json
+  {
+    "sshConfigs": [
+      {
+        "id": "dev-server",
+        "name": "Development Server",
+        "sshHost": "user@dev.example.com",
+        "sshPort": 22,
+        "sshIdentityFile": "~/.ssh/id_ed25519",
+        "startDirectory": "~/projects"
+      }
+    ]
+  }
+  ```
+</ParamField>
+
+---
+
+### Memory
+
+<ParamField path="autoMemoryEnabled" type="boolean">
+  Enable auto-memory for the project. When `false`, Claude does not read from or write to the auto-memory directory.
+</ParamField>
+
+<ParamField path="autoMemoryDirectory" type="string">
+  Custom directory path for auto-memory storage. Supports `~/` prefix for home directory expansion. Ignored when set in project settings (`.claude/settings.json`) for security. Defaults to `~/.claude/projects/<sanitized-cwd>/memory/`.
+</ParamField>
+
+---
+
+### Prompts and suggestions
+
+<ParamField path="promptSuggestionEnabled" type="boolean">
+  Enable or disable prompt suggestions. Defaults to `true`.
+</ParamField>
+
+<ParamField path="showClearContextOnPlanAccept" type="boolean">
+  When `true`, the plan-approval dialog offers a "clear context" option. Defaults to `false`.
+</ParamField>
+
+---
+
+### Updates and versioning
+
+<ParamField path="autoUpdatesChannel" type="'latest' | 'stable'">
+  Release channel for automatic updates.
+</ParamField>
+
+<ParamField path="minimumVersion" type="string">
+  Minimum Claude Code version to stay on. Prevents downgrades when switching to the stable channel.
+</ParamField>
+
+---
+
+### Enterprise and login
+
+<ParamField path="forceLoginMethod" type="'claudeai' | 'console'">
+  Force a specific login method: `"claudeai"` for Claude Pro/Max accounts, `"console"` for Console billing.
+</ParamField>
+
+<ParamField path="forceLoginOrgUUID" type="string">
+  Organization UUID to use during OAuth login.
+</ParamField>
+
+<ParamField path="skipWebFetchPreflight" type="boolean">
+  Skip the WebFetch blocklist check. For enterprise environments with restrictive security policies that block the preflight check endpoint.
+</ParamField>
+
+<ParamField path="feedbackSurveyRate" type="number">
+  Probability (0–1) that the session quality survey appears when eligible. Example: `0.05` shows the survey to 5% of eligible sessions.
+</ParamField>
+
+<ParamField path="companyAnnouncements" type="string[]">
+  Company announcements to display at startup. One is randomly selected when multiple are provided. Typically set in managed settings.
+</ParamField>
+
+---
+
+## GlobalConfig fields
+
+`GlobalConfig` (`src/utils/config.ts`) stores internal state in `~/.claude/.claude.json` (or `~/.claude.json` for legacy installs). Most fields are managed automatically by Claude Code and should not be edited manually.
+
+<Note>
+The fields below are informational. Prefer configuring Claude Code through `settings.json` and CLI flags rather than editing GlobalConfig directly.
+</Note>
+
+| Field | Type | Description |
+|---|---|---|
+| `numStartups` | `number` | Number of times Claude Code has been started |
+| `theme` | `string` | Active UI theme |
+| `verbose` | `boolean` | Global verbose mode toggle |
+| `autoUpdates` | `boolean` | Whether auto-updates are enabled |
+| `installMethod` | `string` | How Claude Code was installed (`local`, `native`, `global`, `unknown`) |
+| `oauthAccount` | `object` | Cached OAuth account information |
+| `preferredNotifChannel` | `string` | Preferred notification channel |
+| `autoCompactEnabled` | `boolean` | Whether auto-compact is enabled |
+| `showTurnDuration` | `boolean` | Whether to show turn duration ("Cooked for 1m 6s") |
+| `editorMode` | `string` | Editor key bindings mode (`vim`, `emacs`, etc.) |
+| `bypassPermissionsModeAccepted` | `boolean` | Whether the user has accepted bypass permissions mode |
+| `memoryUsageCount` | `number` | Number of times the user has added to memory |
+| `fileCheckpointingEnabled` | `boolean` | Whether file checkpointing is active |
+| `terminalProgressBarEnabled` | `boolean` | Whether the terminal progress bar (OSC 9;4) is enabled |
+| `todoFeatureEnabled` | `boolean` | Whether the todo feature is enabled |
+| `messageIdleNotifThresholdMs` | `number` | Idle time before a "Claude is done" notification fires |
+| `promptQueueUseCount` | `number` | Number of times the user has used the prompt queue |
+| `firstStartTime` | `string` | ISO timestamp when Claude Code first started on this machine |
+| `diffTool` | `'terminal' \| 'auto'` | Tool used for displaying diffs |
+| `autoConnectIde` | `boolean` | Whether to automatically connect to an IDE on startup |
+| `autoInstallIdeExtension` | `boolean` | Whether to automatically install IDE extensions |
+
+---
+
+## ProjectConfig fields
+
+`ProjectConfig` is stored per-project in the local state file. These fields track per-project state and should generally not be edited manually.
+
+| Field | Type | Description |
+|---|---|---|
+| `allowedTools` | `string[]` | Tools approved for this project via the permission dialog |
+| `mcpContextUris` | `string[]` | MCP context URIs for this project |
+| `mcpServers` | `Record<string, McpServerConfig>` | Project-level MCP server configurations |
+| `hasTrustDialogAccepted` | `boolean` | Whether the workspace trust dialog has been accepted |
+| `hasCompletedProjectOnboarding` | `boolean` | Whether project onboarding is complete |
+| `projectOnboardingSeenCount` | `number` | Times the project onboarding has been shown |
+| `enabledMcpjsonServers` | `string[]` | Approved MCP servers from `.mcp.json` (migrated to settings) |
+| `disabledMcpjsonServers` | `string[]` | Rejected MCP servers from `.mcp.json` (migrated to settings) |
+| `enableAllProjectMcpServers` | `boolean` | Auto-approve all project MCP servers (migrated to settings) |
+| `disabledMcpServers` | `string[]` | Currently disabled MCP servers (all scopes) |
+| `enabledMcpServers` | `string[]` | Opt-in list for built-in MCP servers that default to disabled |
+| `activeWorktreeSession` | `object` | Active worktree session metadata |
+| `remoteControlSpawnMode` | `'same-dir' \| 'worktree'` | Spawn mode for `claude remote-control` multi-session |
+| `lastSessionId` | `string` | Session ID of the last completed session |
+| `lastCost` | `number` | API cost (USD) of the last session |
+| `lastDuration` | `number` | Duration (ms) of the last session |

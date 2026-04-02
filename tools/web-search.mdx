@@ -1,0 +1,92 @@
+---
+title: WebSearch tool
+description: Search the web for up-to-date information and return results as structured search result blocks.
+---
+
+The WebSearch tool lets Claude search the web and incorporate current information into its responses. Use it when you need information beyond Claude's training cutoff — recent library releases, current documentation, news, or any topic where freshness matters.
+
+<Note>
+  Web search is only available in the United States. The tool is not available in other regions.
+</Note>
+
+## Parameters
+
+<ParamField path="query" type="string" required>
+  The search query to execute. Must be at least 2 characters. Write queries the same way you would type them into a search engine. Include the current year when searching for recent information — Claude is instructed to use the correct year automatically.
+</ParamField>
+
+<ParamField path="allowed_domains" type="string[]">
+  Restrict results to only these domains. Pass an array of domain strings (e.g., `["docs.python.org", "pypi.org"]`). Useful when you want authoritative results from a specific source.
+</ParamField>
+
+<ParamField path="blocked_domains" type="string[]">
+  Exclude results from these domains. Pass an array of domain strings. Useful when a domain produces low-quality or irrelevant results for a particular query.
+</ParamField>
+
+## Behavior
+
+**Single API call:** Searches are performed within a single API call. Claude does not open a browser or make separate HTTP requests — the results come back as structured search result blocks in the model's response.
+
+**Result format:** Results are returned as search result blocks containing the page title and URL for each hit, formatted as Markdown hyperlinks. Claude processes these results and synthesizes an answer from the content.
+
+**Sources section:** After answering a question using WebSearch, Claude always appends a `Sources:` section listing the relevant URLs as Markdown hyperlinks. This is mandatory behavior defined in the tool's prompt.
+
+**Current year awareness:** The tool's prompt instructs Claude to include the current month and year in searches for recent information. This prevents Claude from inadvertently querying for outdated content by using an old year.
+
+**When to use WebSearch vs. WebFetch:** Use WebSearch when you need to discover which pages contain relevant information. Use [WebFetch](/tools/web-fetch) when you already know the URL and want to read the page's content in detail.
+
+## Permission requirements
+
+The WebSearch tool does not require domain-level permissions in the same way as WebFetch — searches are submitted to a search engine, not directly to individual domains. However, the tool must be enabled in your Claude Code configuration. If web search is disabled or unavailable in your region, the tool will not appear in Claude's tool list.
+
+## Examples
+
+**Search for the latest version of a package:**
+
+```json
+{
+  "query": "zod v4 release changes breaking"
+}
+```
+
+**Search only within official Python documentation:**
+
+```json
+{
+  "query": "asyncio event loop best practices",
+  "allowed_domains": ["docs.python.org"]
+}
+```
+
+**Search excluding a specific domain:**
+
+```json
+{
+  "query": "react server components tutorial",
+  "blocked_domains": ["w3schools.com"]
+}
+```
+
+**Example output:**
+
+```
+React Server Components (RSC) allow you to render components on the server and stream
+the result to the client. Key points:
+
+- RSC run only on the server and have zero bundle size impact
+- They can access server-side resources directly (databases, filesystems)
+- They cannot use hooks or browser APIs
+- Introduced in React 18 and stabilized in React 19
+
+Sources:
+- [React Server Components – React Docs](https://react.dev/reference/rsc/server-components)
+- [Understanding React Server Components – Vercel Blog](https://vercel.com/blog/understanding-react-server-components)
+```
+
+## Notes and limitations
+
+- Web search is only available in the United States.
+- The tool returns a synthesized answer, not raw search engine results. Individual page contents are not fully retrieved — use [WebFetch](/tools/web-fetch) to read a specific page in detail.
+- Domain filtering with `allowed_domains` and `blocked_domains` influences which results the search engine surfaces, but does not guarantee inclusion or exclusion of every possible result from those domains.
+- Claude must include a `Sources:` section after every response that uses WebSearch results. If you see a response without sources, the tool instructions were not followed correctly.
+- For GitHub-specific queries (PRs, issues, repository data), the `gh` CLI via the [Bash tool](/tools/bash) is more precise and reliable than a web search.

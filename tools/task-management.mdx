@@ -1,0 +1,325 @@
+---
+title: 'Task management tools'
+description: 'A suite of tools for creating, querying, updating, and stopping tasks in the structured task list. These tools replace TodoWrite when the TodoV2 feature is enabled.'
+---
+
+Claude Code includes a set of task management tools — `TaskCreate`, `TaskGet`, `TaskList`, `TaskUpdate`, and `TaskStop` — that provide a persistent, structured task list for the current session. Unlike `TodoWrite` (which replaces the entire list on every call), these tools operate on individual tasks through discrete create/read/update/delete operations.
+
+<Note>
+  These tools are active when the TodoV2 feature flag is enabled. `TodoWrite` and the TaskV2 tools are mutually exclusive — only one set is available in a given session.
+</Note>
+
+## Overview
+
+| Tool | Purpose |
+|---|---|
+| `TaskCreate` | Add a new task to the list |
+| `TaskGet` | Retrieve full details for a specific task by ID |
+| `TaskList` | List all tasks in summary form |
+| `TaskUpdate` | Change status, owner, subject, dependencies, or metadata |
+| `TaskStop` | Stop a running background task by ID |
+
+Tasks follow a lifecycle: `pending` → `in_progress` → `completed`. You can also set status to `deleted` to permanently remove a task.
+
+## TaskCreate
+
+Creates a new task with status `pending` and no owner.
+
+### Parameters
+
+<ParamField body="subject" type="string" required>
+  A brief, actionable title in imperative form. For example: `"Fix authentication bug in login flow"`.
+</ParamField>
+
+<ParamField body="description" type="string" required>
+  What needs to be done. Include enough detail for another agent to understand and complete the task without additional context.
+</ParamField>
+
+<ParamField body="activeForm" type="string">
+  Present-continuous form shown in the spinner when the task is `in_progress`. For example: `"Fixing authentication bug"`. If omitted, the spinner shows the subject instead.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Arbitrary key-value metadata to attach to the task. Useful for storing references, tags, or agent-specific data.
+</ParamField>
+
+### Return value
+
+```json
+{
+  "task": {
+    "id": "3",
+    "subject": "Fix authentication bug in login flow"
+  }
+}
+```
+
+The returned `id` is used to reference the task in subsequent `TaskGet`, `TaskUpdate`, and `TaskStop` calls.
+
+### Example
+
+```json
+{
+  "subject": "Add rate limiting to POST /api/register",
+  "description": "The registration endpoint has no rate limiting. Add per-IP rate limiting (10 requests/minute) using the existing RateLimiter middleware in middleware/rate_limit.py. See routes/auth.py line 42 for the endpoint handler.",
+  "activeForm": "Adding rate limiting to registration endpoint"
+}
+```
+
+## TaskGet
+
+Retrieves full details for a single task by its ID.
+
+### Parameters
+
+<ParamField body="taskId" type="string" required>
+  The ID of the task to retrieve.
+</ParamField>
+
+### Return value
+
+```json
+{
+  "task": {
+    "id": "3",
+    "subject": "Add rate limiting to POST /api/register",
+    "description": "The registration endpoint has no rate limiting...",
+    "status": "pending",
+    "blocks": ["5"],
+    "blockedBy": ["1", "2"]
+  }
+}
+```
+
+Returns `null` for `task` if the ID does not exist.
+
+### When to use
+
+- Before starting work on a task, to read the full description and requirements
+- To check `blockedBy` — verify this list is empty before claiming a task
+- After being assigned a task as a teammate, to get complete context
+- When `TaskList` output is insufficient and you need the full description
+
+## TaskList
+
+Lists all tasks in the task list in summary form.
+
+### Parameters
+
+This tool takes no parameters.
+
+### Return value
+
+```json
+{
+  "tasks": [
+    {
+      "id": "1",
+      "subject": "Set up database schema",
+      "status": "completed",
+      "owner": "agent-a",
+      "blockedBy": []
+    },
+    {
+      "id": "2",
+      "subject": "Implement user model",
+      "status": "in_progress",
+      "owner": "agent-b",
+      "blockedBy": []
+    },
+    {
+      "id": "3",
+      "subject": "Add rate limiting",
+      "status": "pending",
+      "owner": "",
+      "blockedBy": ["2"]
+    }
+  ]
+}
+```
+
+`blockedBy` in the list output only shows IDs of tasks that are still open — completed tasks are filtered out automatically.
+
+### When to use
+
+- To see all available tasks before claiming one
+- To check overall progress
+- To find tasks whose `blockedBy` has just been resolved
+- After completing a task, to identify what was unblocked
+
+<Tip>
+  When multiple tasks are available and unclaimed, prefer working on lower-numbered IDs first. Earlier tasks often set up context for later ones.
+</Tip>
+
+## TaskUpdate
+
+Updates one or more fields of an existing task.
+
+### Parameters
+
+<ParamField body="taskId" type="string" required>
+  The ID of the task to update.
+</ParamField>
+
+<ParamField body="status" type="string">
+  New task status. Valid values: `"pending"`, `"in_progress"`, `"completed"`, `"deleted"`.
+
+  Setting `status: "deleted"` permanently removes the task and cannot be undone.
+</ParamField>
+
+<ParamField body="subject" type="string">
+  New task title (imperative form).
+</ParamField>
+
+<ParamField body="description" type="string">
+  New task description.
+</ParamField>
+
+<ParamField body="activeForm" type="string">
+  New present-continuous form for the spinner.
+</ParamField>
+
+<ParamField body="owner" type="string">
+  New owner for the task. In swarm mode, this determines which agent the task is assigned to. Setting owner triggers a mailbox notification to the new owner.
+</ParamField>
+
+<ParamField body="addBlocks" type="string[]">
+  Task IDs that cannot start until this task is completed.
+</ParamField>
+
+<ParamField body="addBlockedBy" type="string[]">
+  Task IDs that must complete before this task can start.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Metadata keys to merge into the task. Set a key to `null` to delete it.
+</ParamField>
+
+### Status workflow
+
+```
+pending  →  in_progress  →  completed
+                                ↓
+                            (deleted)
+```
+
+<Warning>
+  Only mark a task `completed` when it is fully accomplished. If tests are failing, implementation is partial, or you encountered unresolved errors, keep the task `in_progress` and create a new task describing what is blocking you.
+</Warning>
+
+### Completion rules
+
+Never mark a task `completed` if:
+
+- Tests are failing
+- Implementation is partial
+- You encountered unresolved errors
+- You could not find necessary files or dependencies
+
+### Staleness
+
+Always read the latest task state with `TaskGet` before updating it to avoid overwriting concurrent changes.
+
+### Examples
+
+```json Mark task as in progress
+{"taskId": "3", "status": "in_progress"}
+```
+
+```json Mark task as completed
+{"taskId": "3", "status": "completed"}
+```
+
+```json Delete a task
+{"taskId": "3", "status": "deleted"}
+```
+
+```json Assign task to an agent
+{"taskId": "3", "owner": "agent-a"}
+```
+
+```json Set up task dependencies
+{"taskId": "4", "addBlockedBy": ["2", "3"]}
+```
+
+```json Update subject and description
+{
+  "taskId": "3",
+  "subject": "Add rate limiting to registration and login endpoints",
+  "description": "Updated scope: cover both POST /api/register and POST /api/login."
+}
+```
+
+## TaskStop
+
+Stops a running background task by its ID.
+
+### Parameters
+
+<ParamField body="task_id" type="string">
+  The ID of the background task to stop. Use the ID returned when the task was created or launched.
+</ParamField>
+
+### When to use
+
+- To terminate a background agent that is no longer needed
+- When a background task is taking too long and you need to free resources
+- When the requirements have changed and the in-progress work is no longer valid
+
+### Return value
+
+```json
+{
+  "message": "Successfully stopped task: bg-7 (Explore codebase for unused exports)",
+  "task_id": "bg-7",
+  "task_type": "agent",
+  "command": "Explore codebase for unused exports"
+}
+```
+
+`TaskStop` validates that the task exists and has status `running` before attempting to stop it. If the task is not found or is not running, the call returns an error message.
+
+## Dependency management
+
+Tasks can block each other. A task with a non-empty `blockedBy` list cannot be started until all listed dependencies are resolved.
+
+<Steps>
+  <Step title="Create tasks">
+    Create all tasks for a body of work using `TaskCreate`. Each task gets an auto-assigned ID.
+  </Step>
+  <Step title="Set up dependencies">
+    Use `TaskUpdate` with `addBlockedBy` or `addBlocks` to establish the dependency graph.
+  </Step>
+  <Step title="Work in dependency order">
+    Use `TaskList` to find tasks with empty `blockedBy` and no owner. Claim one with `TaskUpdate({ owner: "your-name" })`.
+  </Step>
+  <Step title="Complete and unblock">
+    When you complete a task, `TaskList` again — completed dependencies are automatically filtered from `blockedBy` lists, revealing newly available work.
+  </Step>
+</Steps>
+
+## Multi-agent workflow
+
+In agent swarm mode, the task list is shared across all teammates. The team lead creates tasks and assigns them; teammates pick up pending work and update status as they go.
+
+```text Typical teammate loop
+1. Call TaskList to see available work
+2. Find a task: status = 'pending', no owner, empty blockedBy
+3. Claim it: TaskUpdate({ taskId: "5", owner: "my-name", status: "in_progress" })
+4. Call TaskGet to read the full description and context
+5. Do the work
+6. Call TaskUpdate({ taskId: "5", status: "completed" })
+7. Call TaskList to find the next available task
+```
+
+<Note>
+  When a teammate marks a task `in_progress` without explicitly setting an owner, their name is automatically set as the owner in swarm mode.
+</Note>
+
+## Verification nudge
+
+When you mark the last task in a list of 3+ tasks as `completed` and none of the tasks involved a verification step, `TaskUpdate` appends a reminder to the tool result:
+
+> NOTE: You just closed out 3+ tasks and none of them was a verification step. Before writing your final summary, spawn the verification agent (`subagent_type="verification"`). You cannot self-assign PARTIAL by listing caveats in your summary — only the verifier issues a verdict.
+
+This fires at the exact moment the final task closes, which is when skipping verification is most common.

@@ -1,0 +1,220 @@
+---
+title: 'Configuration'
+description: 'Manage global and project settings, environment variables, and release channels for Claude Code.'
+---
+
+Claude Code uses a layered configuration system. Settings are read from multiple sources, merged in priority order, and exposed through both a CLI interface and direct JSON editing.
+
+## Configuration files
+
+### Global config — `~/.claude/settings.json`
+
+Stores user-level preferences that apply across all projects. Claude Code reads this file at startup and writes to it when you change settings through the UI or CLI.
+
+### Project config — `.claude/settings.json`
+
+Per-project settings committed to version control and shared with your team. Placed in the `.claude/` directory at the root of your repository.
+
+### Local overrides — `.claude/settings.local.json`
+
+Machine-specific project overrides. This file should be added to `.gitignore` so it is never committed. Use it for personal API keys, local MCP server entries, or any setting you do not want to share.
+
+### CLAUDE.md
+
+A Markdown file placed at the repository root (or in `.claude/`) that Claude reads at the start of every session. Use it to document project conventions, important file locations, preferred coding style, and instructions that should always be in context.
+
+<Note>
+CLAUDE.md is read as part of the system prompt. Keep it concise — every token counts toward the context window.
+</Note>
+
+## GlobalConfig fields
+
+The `GlobalConfig` type (defined in `src/utils/config.ts`) covers user-level preferences:
+
+<AccordionGroup>
+  <Accordion title="Model and UI">
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `theme` | `ThemeSetting` | — | Color theme for the terminal UI |
+| `editorMode` | `'emacs' \| 'vim' \| 'vscode'` | — | Keyboard bindings in the input editor |
+| `verbose` | `boolean` | `false` | Print extra diagnostic output |
+| `showTurnDuration` | `boolean` | `false` | Show elapsed time at the end of each turn |
+| `diffTool` | `'terminal' \| 'auto'` | `'auto'` | How diffs are rendered |
+
+  </Accordion>
+  <Accordion title="Notifications">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `preferredNotifChannel` | `NotificationChannel` | Where to send idle notifications (`terminal`, `iterm2`, `system`, etc.) |
+| `messageIdleNotifThresholdMs` | `number` | How long Claude must be generating before an idle notification fires |
+
+  </Accordion>
+  <Accordion title="Auto-updates and install">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `autoUpdates` | `boolean` | Whether Claude Code updates itself automatically |
+| `installMethod` | `'local' \| 'native' \| 'global' \| 'unknown'` | How the CLI was installed |
+
+  </Accordion>
+  <Accordion title="MCP servers">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `mcpServers` | `Record<string, McpServerConfig>` | User-scoped MCP server entries (see [MCP guide](/guides/mcp)) |
+
+  </Accordion>
+  <Accordion title="Session behavior">
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `autoCompactEnabled` | `boolean` | — | Automatically compact the conversation when the context window fills up |
+| `todoFeatureEnabled` | `boolean` | — | Enable the in-session todo list |
+| `env` | `Record<string, string>` | `{}` | Extra environment variables injected into every shell command |
+
+  </Accordion>
+</AccordionGroup>
+
+## ProjectConfig fields
+
+The `ProjectConfig` type covers per-project state and settings (also in `src/utils/config.ts`):
+
+<AccordionGroup>
+  <Accordion title="Tool permissions">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `allowedTools` | `string[]` | Tools Claude may use without asking for permission (e.g., `["Bash", "Read"]`) |
+
+  </Accordion>
+  <Accordion title="MCP servers">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `mcpServers` | `Record<string, McpServerConfig>` | Project-scoped MCP server entries |
+| `mcpContextUris` | `string[]` | MCP resource URIs automatically included in every session's context |
+| `disabledMcpServers` | `string[]` | MCP servers toggled off (all scopes) |
+| `enabledMcpServers` | `string[]` | Opt-in list for MCP servers that are disabled by default |
+
+  </Accordion>
+  <Accordion title="Trust and onboarding">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `hasTrustDialogAccepted` | `boolean` | Whether the user accepted the project trust prompt |
+| `hasCompletedProjectOnboarding` | `boolean` | Whether project onboarding has been completed |
+
+  </Accordion>
+  <Accordion title="Worktree sessions">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `activeWorktreeSession` | `object` | Metadata for an in-progress worktree agent session (path, branch, session ID) |
+| `remoteControlSpawnMode` | `'same-dir' \| 'worktree'` | How `claude remote-control` spawns sessions |
+
+  </Accordion>
+</AccordionGroup>
+
+## Example config
+
+```json
+{
+  "theme": "dark",
+  "verbose": false,
+  "preferredNotifChannel": "iterm2",
+  "autoCompactEnabled": true,
+  "showTurnDuration": true,
+  "autoUpdates": true,
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem", "/home/user/projects"],
+      "env": {}
+    }
+  },
+  "projects": {
+    "/home/user/projects/my-app": {
+      "allowedTools": ["Bash", "Read", "Write"],
+      "mcpContextUris": [],
+      "hasTrustDialogAccepted": true,
+      "projectOnboardingSeenCount": 1
+    }
+  }
+}
+```
+
+## The `claude config` command
+
+The `/config` slash command opens the Settings UI inside a Claude Code session, defaulting to the Config tab. From there you can browse and edit all settings interactively.
+
+For scripting or quick changes, use the `config` CLI subcommands:
+
+```bash
+# List all settings and their current values
+claude config list
+
+# Get a specific setting
+claude config get theme
+
+# Set a value
+claude config set theme dark
+claude config set autoCompactEnabled true
+```
+
+<Note>
+Settings changed via `claude config set` are written to the global config (`~/.claude/settings.json`) unless you specify a scope or are inside a project session.
+</Note>
+
+## Environment variables
+
+Several environment variables influence Claude Code's runtime behavior. They take precedence over the corresponding config file values.
+
+<AccordionGroup>
+  <Accordion title="Core runtime">
+
+| Variable | Effect |
+|----------|--------|
+| `ANTHROPIC_API_KEY` | API key used when no OAuth session is active |
+| `CLAUDE_CONFIG_HOME` | Override the default `~/.claude/` directory |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | Set to `1` to prevent agents from running in the background |
+| `CLAUDE_AUTO_BACKGROUND_TASKS` | Set to `1` to auto-background long-running agent tasks |
+
+  </Accordion>
+  <Accordion title="Multi-agent and swarm">
+
+| Variable | Effect |
+|----------|--------|
+| `CLAUDE_CODE_COORDINATOR_MODE` | Set to `1` to start Claude in coordinator-only mode |
+| `CLAUDE_CODE_TEAMMATE_COMMAND` | Override the binary path used to spawn teammate agents |
+| `CLAUDE_CODE_AGENT_COLOR` | Display color assigned to this agent pane |
+| `CLAUDE_CODE_PLAN_MODE_REQUIRED` | Set to `true` to require plan approval before a teammate writes code |
+
+  </Accordion>
+  <Accordion title="MCP">
+
+| Variable | Effect |
+|----------|--------|
+| `MCP_CLIENT_SECRET` | OAuth client secret read by `claude mcp add --client-secret` |
+
+  </Accordion>
+</AccordionGroup>
+
+## Release channels
+
+Claude Code supports two update channels, controlled by the `ReleaseChannel` type:
+
+| Channel | Description |
+|---------|-------------|
+| `stable` | Tested releases recommended for everyday use |
+| `latest` | Cutting-edge builds with the newest features, possibly less stable |
+
+Switch channels by setting `autoUpdates` and specifying the channel in your global config, or via the Settings UI.
+
+<Tip>
+If you installed Claude Code via a package manager (npm global install, Homebrew, etc.), your package manager controls updates rather than the built-in auto-update mechanism.
+</Tip>

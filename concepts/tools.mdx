@@ -1,0 +1,163 @@
+---
+title: Tools
+description: How Claude Code's tool system works, which built-in tools are available, and how tool results flow back to Claude.
+---
+
+Claude Code gives Claude the ability to take real actions in your environment through a structured **tool system**. Every file edit, shell command, web search, and agent invocation goes through a tool call. Understanding how tools work is foundational to understanding how Claude Code behaves.
+
+## What is a tool?
+
+A tool is a typed, named capability that Claude can invoke during a response. When Claude decides it needs to, for example, read a file or run a shell command, it emits a `ToolUseBlock` containing the tool's name and a JSON input object that matches the tool's declared input schema. Claude Code intercepts that block, checks permissions, executes the tool, and feeds the result back as a `ToolResultBlock` before Claude continues generating.
+
+The round-trip is defined in `src/Tool.ts`:
+
+```typescript
+// src/Tool.ts (simplified)
+import type { ToolUseBlockParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
+
+export type ToolInputJSONSchema = {
+  type: 'object'
+  properties?: { [x: string]: unknown }
+  [x: string]: unknown
+}
+```
+
+Each tool exposes:
+- A unique **name** used in the API payload and permission rules
+- A **JSON Schema** describing its inputs
+- A `checkPermissions()` method called before execution
+- A `call()` method that performs the actual work and returns a result
+
+## How Claude selects tools
+
+Claude does not have a fixed script. It reads the current conversation, the system prompt (which includes descriptions of all enabled tools), and decides at each step which tool—if any—to invoke. Tool selection is entirely driven by the language model based on the task at hand and the available tool descriptions.
+
+The active tool set is assembled at startup from the registry in `src/tools.ts` and filtered by:
+1. The current **permission mode**
+2. Any **allow/deny rules** in settings
+3. Whether optional feature flags are enabled (some tools like `REPLTool` are only available in specific environments)
+
+## Built-in tools
+
+<CardGroup cols={2}>
+  <Card title="File Tools" icon="file">
+    Tools for reading and writing files in the project.
+
+    - **FileRead** — Read the contents of a file, with optional line-range limiting
+    - **FileWrite** — Write or overwrite a file's complete contents
+    - **FileEdit** — Apply targeted edits to an existing file using old/new string replacement
+    - **NotebookEdit** — Edit Jupyter notebook cells
+  </Card>
+
+  <Card title="Shell & Execution" icon="terminal">
+    Tools for running commands in your environment.
+
+    - **Bash** — Execute shell commands with configurable timeout and working directory
+    - **REPL** — Interactive REPL session (available in Anthropic-internal environments)
+    - **PowerShell** — Execute PowerShell scripts (Windows, when enabled)
+  </Card>
+
+  <Card title="Search & Navigation" icon="magnifying-glass">
+    Tools for finding files and content across a codebase.
+
+    - **Glob** — Match file paths using glob patterns, sorted by modification time
+    - **Grep** — Search file contents with regex, returns matching paths and line numbers
+  </Card>
+
+  <Card title="Web & External" icon="globe">
+    Tools for fetching content from the internet.
+
+    - **WebFetch** — Fetch a URL and convert its content to Markdown, text, or HTML
+    - **WebSearch** — Run a web search and return structured results
+  </Card>
+
+  <Card title="Agent & Orchestration" icon="robot">
+    Tools for spawning and coordinating subagents.
+
+    - **Agent** — Spawn a subagent with its own system prompt, tool set, and context
+    - **TaskOutput** — Return structured output from a subagent back to its parent
+    - **TaskStop** — Signal that a task should be terminated
+  </Card>
+
+  <Card title="Memory & Context" icon="brain">
+    Tools for managing persistent and in-session memory.
+
+    - **TodoWrite** — Write and update the structured to-do list visible in the UI
+    - **Skill** — Load a named skill from the configured skills directory
+    - **Brief** — Store a brief note in working memory for later reference
+  </Card>
+
+  <Card title="MCP Tools" icon="plug">
+    Tools backed by Model Context Protocol servers.
+
+    - **MCP (dynamic)** — Any tool exposed by a connected MCP server is surfaced directly to Claude under a `mcp__serverName__toolName` naming convention
+    - **ListMcpResources** — List resources available on an MCP server
+    - **ReadMcpResource** — Read the content of an MCP resource by URI
+  </Card>
+
+  <Card title="Plan & Control" icon="list-check">
+    Tools for managing the plan/execute workflow.
+
+    - **EnterPlanMode** — Switch to plan mode, which restricts file-write operations
+    - **ExitPlanMode** — Exit plan mode and resume normal operation
+    - **ExitWorktree** / **EnterWorktree** — Manage Git worktree sessions
+    - **Config** — Read or update Claude Code configuration values
+    - **AskUserQuestion** — Pause and prompt the user for clarification
+  </Card>
+</CardGroup>
+
+## How tool results flow back to Claude
+
+The execution loop follows this sequence:
+
+<Steps>
+  <Step title="Claude emits a tool call">
+    The model outputs a `ToolUseBlock` with the tool name and a JSON input that matches the tool's declared schema.
+  </Step>
+
+  <Step title="Permissions are checked">
+    Before any execution, `checkPermissions()` is called on the tool. Depending on the current permission mode and configured rules, the call is either **allowed automatically**, **denied**, or **presented to the user** for approval. See [Permissions](/concepts/permissions) for full details.
+  </Step>
+
+  <Step title="The tool executes">
+    If permitted, `call()` runs and produces a `ToolResultBlock` containing the output (file contents, command stdout/stderr, search results, etc.).
+  </Step>
+
+  <Step title="Hooks fire">
+    `PostToolUse` hooks registered in settings are invoked with the tool name, input, and output. Hooks can inject additional context into the next model turn. See [Hooks](/concepts/hooks).
+  </Step>
+
+  <Step title="The result is appended">
+    The tool result is appended to the conversation as a user-role message and Claude continues generating.
+  </Step>
+</Steps>
+
+## Tool approval and denial
+
+Every tool call passes through the permission system before execution. The key concepts are:
+
+- **Allowed tools** — Tools listed in `permissions.allow` (or `allowedTools` in project config) run without prompting.
+- **Denied tools** — Tools matching `permissions.deny` are rejected outright and Claude sees an error message.
+- **Ask rules** — Tools matching `permissions.ask` always prompt the user, even in `acceptEdits` mode.
+- **Permission mode** — The active mode (`default`, `acceptEdits`, `bypassPermissions`, `plan`) sets the base level of trust for all tool calls.
+
+<Note>
+  MCP tool names follow the pattern `mcp__serverName__toolName`. You can allow or deny individual MCP tools using this full name in your permission rules, or use `mcp__serverName__*` to match all tools from a server.
+</Note>
+
+## Extending tools via MCP
+
+The fastest way to give Claude new capabilities is to connect an MCP server. Any tool declared by the server automatically appears in Claude's tool list under the `mcp__` namespace. You can configure MCP servers in your project's `.claude/settings.json` or globally in `~/.claude/settings.json`.
+
+```json
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "node",
+      "args": ["./my-mcp-server.js"]
+    }
+  }
+}
+```
+
+For more about individual built-in tool options, timeouts, and input schemas, see the **Tools Reference** section.

@@ -1,0 +1,470 @@
+---
+title: 'Environment variables'
+description: 'All environment variables that affect Claude Code behavior, from authentication to debugging.'
+---
+
+Claude Code reads environment variables at startup. Variables can be set in your shell profile, exported before running `claude`, or placed in the `env` field of a `settings.json` file.
+
+<Note>
+Environment variables set via `settings.json` are subject to security restrictions. Variables that could redirect traffic to an attacker-controlled server (such as `ANTHROPIC_BASE_URL`, proxy vars, and TLS vars) are flagged as dangerous and require explicit user acceptance when delivered via managed settings.
+</Note>
+
+---
+
+## Authentication
+
+<ParamField path="ANTHROPIC_API_KEY" type="string">
+  Your Anthropic API key. Takes precedence over OAuth tokens and keychain credentials when set.
+
+  ```bash
+  export ANTHROPIC_API_KEY=sk-ant-...
+  ```
+</ParamField>
+
+<ParamField path="ANTHROPIC_AUTH_TOKEN" type="string">
+  Alternative to `ANTHROPIC_API_KEY`. Used interchangeably in most contexts.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_OAUTH_TOKEN" type="string">
+  OAuth token for authenticating with Claude.ai. Used when bypassing the interactive login flow.
+</ParamField>
+
+---
+
+## API endpoint configuration
+
+<ParamField path="ANTHROPIC_BASE_URL" type="string">
+  Override the default Anthropic API endpoint. Useful for proxies or custom API gateways.
+
+  ```bash
+  export ANTHROPIC_BASE_URL=https://my-proxy.example.com
+  ```
+
+  <Warning>
+  When set to a non-Anthropic host, some features like tool search are automatically disabled. This variable is considered dangerous in managed settings and requires user confirmation.
+  </Warning>
+</ParamField>
+
+<ParamField path="ANTHROPIC_CUSTOM_HEADERS" type="string">
+  Custom HTTP headers to include in every API request. Useful for enterprise proxy authentication.
+</ParamField>
+
+---
+
+## AWS Bedrock
+
+<ParamField path="CLAUDE_CODE_USE_BEDROCK" type="boolean">
+  Set to `1` or `true` to route all API calls through AWS Bedrock instead of the Anthropic API.
+
+  ```bash
+  export CLAUDE_CODE_USE_BEDROCK=1
+  ```
+</ParamField>
+
+<ParamField path="ANTHROPIC_BEDROCK_BASE_URL" type="string">
+  Override the default AWS Bedrock endpoint URL.
+</ParamField>
+
+<ParamField path="AWS_REGION" type="string">
+  AWS region for Bedrock requests. Defaults to `us-east-1`. Also checks `AWS_DEFAULT_REGION`.
+
+  ```bash
+  export AWS_REGION=us-west-2
+  ```
+</ParamField>
+
+<ParamField path="AWS_DEFAULT_REGION" type="string">
+  Fallback AWS region if `AWS_REGION` is not set.
+</ParamField>
+
+<ParamField path="AWS_PROFILE" type="string">
+  AWS credentials profile to use for Bedrock authentication.
+</ParamField>
+
+<ParamField path="AWS_BEARER_TOKEN_BEDROCK" type="string">
+  Bearer token for Bedrock authentication instead of standard AWS credential chain.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_SKIP_BEDROCK_AUTH" type="boolean">
+  Skip Bedrock credential prefetching at startup. Useful when credentials are injected at request time.
+</ParamField>
+
+---
+
+## Google Cloud Vertex AI
+
+<ParamField path="CLAUDE_CODE_USE_VERTEX" type="boolean">
+  Set to `1` or `true` to route all API calls through Google Cloud Vertex AI.
+
+  ```bash
+  export CLAUDE_CODE_USE_VERTEX=1
+  ```
+</ParamField>
+
+<ParamField path="ANTHROPIC_VERTEX_BASE_URL" type="string">
+  Override the default Vertex AI endpoint URL.
+</ParamField>
+
+<ParamField path="ANTHROPIC_VERTEX_PROJECT_ID" type="string">
+  Google Cloud project ID for Vertex AI requests.
+</ParamField>
+
+<ParamField path="CLOUD_ML_REGION" type="string">
+  Default Vertex AI region. Defaults to `us-east5`.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_SKIP_VERTEX_AUTH" type="boolean">
+  Skip Vertex AI credential prefetching at startup.
+</ParamField>
+
+**Per-model Vertex region overrides:**
+
+| Variable | Model |
+|---|---|
+| `VERTEX_REGION_CLAUDE_HAIKU_4_5` | claude-haiku-4-5 |
+| `VERTEX_REGION_CLAUDE_3_5_HAIKU` | claude-3-5-haiku |
+| `VERTEX_REGION_CLAUDE_3_5_SONNET` | claude-3-5-sonnet |
+| `VERTEX_REGION_CLAUDE_3_7_SONNET` | claude-3-7-sonnet |
+| `VERTEX_REGION_CLAUDE_4_0_SONNET` | claude-sonnet-4 |
+| `VERTEX_REGION_CLAUDE_4_5_SONNET` | claude-sonnet-4-5 |
+| `VERTEX_REGION_CLAUDE_4_6_SONNET` | claude-sonnet-4-6 |
+| `VERTEX_REGION_CLAUDE_4_0_OPUS` | claude-opus-4 |
+| `VERTEX_REGION_CLAUDE_4_1_OPUS` | claude-opus-4-1 |
+
+---
+
+## Azure AI Foundry
+
+<ParamField path="CLAUDE_CODE_USE_FOUNDRY" type="boolean">
+  Set to `1` or `true` to route API calls through Azure AI Foundry.
+</ParamField>
+
+<ParamField path="ANTHROPIC_FOUNDRY_BASE_URL" type="string">
+  Azure AI Foundry endpoint URL.
+</ParamField>
+
+<ParamField path="ANTHROPIC_FOUNDRY_RESOURCE" type="string">
+  Azure AI Foundry resource identifier.
+</ParamField>
+
+<ParamField path="ANTHROPIC_FOUNDRY_API_KEY" type="string">
+  API key for Azure AI Foundry authentication.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_SKIP_FOUNDRY_AUTH" type="boolean">
+  Skip Foundry credential prefetching at startup.
+</ParamField>
+
+---
+
+## Model defaults
+
+<ParamField path="ANTHROPIC_MODEL" type="string">
+  Override the default model used by Claude Code.
+</ParamField>
+
+<ParamField path="ANTHROPIC_SMALL_FAST_MODEL" type="string">
+  Override the small/fast model used for lightweight tasks (e.g., subagents, haiku-class operations).
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_SUBAGENT_MODEL" type="string">
+  Override the model used for subagent (spawned agent) sessions specifically.
+</ParamField>
+
+<ParamField path="ANTHROPIC_DEFAULT_SONNET_MODEL" type="string">
+  Override the default Sonnet-class model ID.
+</ParamField>
+
+<ParamField path="ANTHROPIC_DEFAULT_OPUS_MODEL" type="string">
+  Override the default Opus-class model ID.
+</ParamField>
+
+<ParamField path="ANTHROPIC_DEFAULT_HAIKU_MODEL" type="string">
+  Override the default Haiku-class model ID.
+</ParamField>
+
+---
+
+## Proxy and networking
+
+<ParamField path="HTTPS_PROXY" type="string">
+  HTTPS proxy URL. Lowercase `https_proxy` is also supported and checked first.
+
+  ```bash
+  export HTTPS_PROXY=http://proxy.example.com:8080
+  ```
+</ParamField>
+
+<ParamField path="HTTP_PROXY" type="string">
+  HTTP proxy URL. Lowercase `http_proxy` is also supported.
+</ParamField>
+
+<ParamField path="NO_PROXY" type="string">
+  Comma-separated list of hosts to bypass the proxy. Lowercase `no_proxy` is also supported.
+</ParamField>
+
+<ParamField path="NODE_EXTRA_CA_CERTS" type="string">
+  Path to a PEM file containing additional CA certificates to trust. Required in environments with custom TLS inspection proxies.
+
+  ```bash
+  export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/corporate-ca.pem
+  ```
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_CLIENT_CERT" type="string">
+  Path to a client certificate for mTLS authentication with API endpoints.
+</ParamField>
+
+---
+
+## Configuration paths
+
+<ParamField path="CLAUDE_CONFIG_DIR" type="string">
+  Override the directory where Claude Code stores configuration files. Defaults to `~/.claude`.
+
+  ```bash
+  export CLAUDE_CONFIG_DIR=/custom/path/.claude
+  ```
+</ParamField>
+
+---
+
+## Bash tool behavior
+
+<ParamField path="BASH_DEFAULT_TIMEOUT_MS" type="number">
+  Default timeout in milliseconds for Bash tool command execution.
+</ParamField>
+
+<ParamField path="BASH_MAX_TIMEOUT_MS" type="number">
+  Maximum timeout in milliseconds allowed for Bash tool commands. Values above this limit are capped.
+</ParamField>
+
+<ParamField path="BASH_MAX_OUTPUT_LENGTH" type="number">
+  Maximum output length in characters for Bash tool results.
+</ParamField>
+
+<ParamField path="CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR" type="boolean">
+  When set, the Bash tool resets its working directory to the project root after each command, preventing directory state from leaking between tool calls.
+</ParamField>
+
+---
+
+## MCP (Model Context Protocol)
+
+<ParamField path="MCP_TIMEOUT" type="number">
+  Timeout in milliseconds for MCP server connection establishment.
+</ParamField>
+
+<ParamField path="MCP_TOOL_TIMEOUT" type="number">
+  Timeout in milliseconds for individual MCP tool calls.
+</ParamField>
+
+<ParamField path="MAX_MCP_OUTPUT_TOKENS" type="number">
+  Maximum number of tokens returned from MCP tool results.
+</ParamField>
+
+---
+
+## Output and tokens
+
+<ParamField path="CLAUDE_CODE_MAX_OUTPUT_TOKENS" type="number">
+  Override the maximum number of output tokens per API response. Values above the model's hard limit are capped automatically.
+</ParamField>
+
+<ParamField path="MAX_THINKING_TOKENS" type="number">
+  Override the maximum number of thinking (extended reasoning) tokens.
+</ParamField>
+
+---
+
+## Terminal and display
+
+<ParamField path="CLAUDE_CODE_DISABLE_TERMINAL_TITLE" type="boolean">
+  Prevent Claude Code from updating the terminal tab title.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_MOUSE" type="boolean">
+  Disable mouse support. Keeps alt-screen and virtualized scroll but suppresses mouse events.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_MOUSE_CLICKS" type="boolean">
+  Disable mouse click events only, while keeping scroll support.
+</ParamField>
+
+<ParamField path="NO_COLOR" type="boolean">
+  Disable all terminal color output. Follows the [no-color.org](https://no-color.org) convention.
+</ParamField>
+
+<ParamField path="TERM" type="string">
+  Terminal type identifier. Used to detect terminal capabilities (e.g., `xterm-ghostty`, `kitty`, `xterm-256color`).
+</ParamField>
+
+<ParamField path="TERM_PROGRAM" type="string">
+  Terminal program name. Used to detect the running terminal emulator (e.g., `iTerm.app`, `vscode`).
+</ParamField>
+
+---
+
+## Updates
+
+<ParamField path="DISABLE_AUTOUPDATER" type="boolean">
+  Disable automatic updates entirely.
+
+  ```bash
+  export DISABLE_AUTOUPDATER=1
+  ```
+</ParamField>
+
+---
+
+## Debug and development
+
+<ParamField path="CLAUDE_CODE_SIMPLE" type="boolean">
+  Enable bare/minimal mode programmatically. Equivalent to passing `--bare`. Skips hooks, LSP, skills, plugins, and background work. Set automatically when `--bare` is used.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS" type="boolean">
+  Disable experimental beta API features. Use as a kill switch if beta features cause issues.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" type="boolean">
+  Disable all non-essential network traffic (analytics, tips, feature flags). Only essential API calls are made.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_1M_CONTEXT" type="boolean">
+  Disable 1M-token context window even when the model supports it.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS" type="boolean">
+  Disable the built-in git workflow instructions from the system prompt.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING" type="boolean">
+  Disable file checkpointing (the ability to rewind file changes).
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_ATTACHMENTS" type="boolean">
+  Disable file attachment support.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_FAST_MODE" type="boolean">
+  Disable the fast mode toggle even if it is enabled in settings.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP" type="boolean">
+  Disable automatic remapping of deprecated/legacy model IDs to current equivalents.
+</ParamField>
+
+<ParamField path="DISABLE_TELEMETRY" type="boolean">
+  Disable all telemetry event reporting.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_ENABLE_TELEMETRY" type="boolean">
+  Explicitly enable telemetry. Used to opt back in after `DISABLE_TELEMETRY` has been set by a parent scope.
+</ParamField>
+
+<ParamField path="DISABLE_ERROR_REPORTING" type="boolean">
+  Disable automatic error reporting.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER" type="boolean">
+  Exit after the first REPL render. Used for startup performance benchmarking.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_API_KEY_HELPER_TTL_MS" type="number">
+  TTL in milliseconds for cached API key helper output. After expiry, the helper script is re-invoked.
+</ParamField>
+
+<ParamField path="USE_BUILTIN_RIPGREP" type="boolean">
+  Force use of the bundled ripgrep binary instead of the system-installed version.
+</ParamField>
+
+<ParamField path="ENABLE_TOOL_SEARCH" type="string">
+  Enable or configure the tool search feature. Set to `true`, `auto`, or `auto:N` to control behavior.
+</ParamField>
+
+---
+
+## OpenTelemetry
+
+Claude Code supports OpenTelemetry for observability in enterprise deployments. All standard OTEL environment variables are respected.
+
+| Variable | Description |
+|---|---|
+| `OTEL_LOGS_EXPORTER` | Logs exporter type (e.g., `otlp`) |
+| `OTEL_METRICS_EXPORTER` | Metrics exporter type |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP collector endpoint |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers for OTLP requests |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | Protocol (`http/protobuf`, `grpc`) |
+| `OTEL_RESOURCE_ATTRIBUTES` | Resource attribute key-value pairs |
+| `OTEL_LOG_TOOL_DETAILS` | Include tool call details in logs |
+| `OTEL_LOG_USER_PROMPTS` | Include user prompt content in logs |
+| `OTEL_METRICS_INCLUDE_SESSION_ID` | Include session ID in metrics labels |
+| `OTEL_METRICS_INCLUDE_ACCOUNT_UUID` | Include account UUID in metrics labels |
+| `OTEL_METRICS_INCLUDE_VERSION` | Include Claude Code version in metrics |
+| `OTEL_LOGS_EXPORT_INTERVAL` | Log export interval in milliseconds |
+| `OTEL_METRIC_EXPORT_INTERVAL` | Metric export interval in milliseconds |
+
+<Tip>
+Set `OTEL_EXPORTER_OTLP_HEADERS` to pass authentication credentials to your OTEL collector without exposing them in the endpoint URL.
+</Tip>
+
+---
+
+## UI commands
+
+<ParamField path="DISABLE_BUG_COMMAND" type="boolean">
+  Hide the bug-reporting command from the REPL.
+</ParamField>
+
+<ParamField path="DISABLE_FEEDBACK_COMMAND" type="boolean">
+  Hide the feedback command from the REPL.
+</ParamField>
+
+<ParamField path="DISABLE_COST_WARNINGS" type="boolean">
+  Suppress cost warning messages.
+</ParamField>
+
+<ParamField path="DISABLE_LOGIN_COMMAND" type="boolean">
+  Hide the `claude login` subcommand.
+</ParamField>
+
+<ParamField path="DISABLE_DOCTOR_COMMAND" type="boolean">
+  Hide the `claude doctor` subcommand.
+</ParamField>
+
+---
+
+## SSH and remote
+
+<ParamField path="SSH_CONNECTION" type="string">
+  Set by SSH when running in an SSH session. Claude Code uses this to detect remote execution context.
+</ParamField>
+
+<ParamField path="SSH_CLIENT" type="string">
+  Alternative SSH session indicator.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_HOST_PLATFORM" type="string">
+  Override the detected host platform for analytics. Useful in containers where `process.platform` reports the container OS. Accepted values: `win32`, `darwin`, `linux`.
+</ParamField>
+
+---
+
+## Agent and entrypoint
+
+<ParamField path="CLAUDE_CODE_ENTRYPOINT" type="string">
+  Identifies the entrypoint that launched Claude Code. Set automatically; can be overridden by SDKs. Common values: `cli`, `sdk-cli`, `sdk-typescript`, `sdk-python`, `remote`, `claude-code-github-action`.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_ACTION" type="boolean">
+  Set to `1` when running inside the Claude Code GitHub Action.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_AGENT" type="string">
+  Name of the agent to use for the main thread. Set programmatically when `--agent` is provided.
+</ParamField>
+
+<ParamField path="CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS" type="boolean">
+  Enable experimental multi-agent team features.
+</ParamField>

@@ -1,0 +1,58 @@
+---
+title: Introduction
+description: Claude Code is an AI-powered coding CLI that brings Claude's intelligence directly to your terminal — reading files, running commands, editing code, and orchestrating agents to tackle complex engineering tasks.
+---
+
+Claude Code is a terminal-based AI coding tool built by Anthropic. It combines Claude's reasoning capabilities with a rich set of built-in tools so you can write code, fix bugs, run shell commands, search codebases, browse the web, and coordinate multiple AI agents — all without leaving your terminal.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running with Claude Code in under five minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Claude Code on macOS, Linux, or Windows
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts/tools">
+    Learn how tools, permissions, memory, and hooks work
+  </Card>
+  <Card title="Tools Reference" icon="wrench" href="/tools/bash">
+    Explore every built-in tool and its parameters
+  </Card>
+</CardGroup>
+
+## What Claude Code can do
+
+Claude Code operates as an interactive REPL in your terminal. You describe what you want in plain language and Claude uses a suite of tools to accomplish the task:
+
+- **Read, write, and edit files** — precise string-replace edits, full file writes, and range reads
+- **Run shell commands** — execute Bash with sandboxing and configurable permission rules
+- **Search codebases** — regex content search and glob file pattern matching
+- **Fetch web content** — retrieve and parse web pages or run web searches
+- **Spawn sub-agents** — delegate tasks to specialized agents running in parallel
+- **Integrate with MCP servers** — extend capabilities through the Model Context Protocol
+- **Remember context** — persistent memory files scoped to projects or globally
+
+## How it works
+
+Claude Code reads your project's `CLAUDE.md` files to understand context, follows your configured permission rules, and executes tasks using its built-in tool suite. Every tool call is shown transparently in the terminal so you stay in control.
+
+<CardGroup cols={2}>
+  <Card title="MCP Integration" icon="plug" href="/guides/mcp">
+    Connect external tools and services via the Model Context Protocol
+  </Card>
+  <Card title="Multi-Agent Orchestration" icon="network-wired" href="/guides/multi-agent">
+    Run parallel sub-agents to tackle large tasks faster
+  </Card>
+  <Card title="Hooks" icon="webhook" href="/concepts/hooks">
+    Execute custom scripts at key points in Claude's lifecycle
+  </Card>
+  <Card title="Plugins & Skills" icon="puzzle-piece" href="/guides/plugins-skills">
+    Extend Claude Code with custom commands and reusable instruction sets
+  </Card>
+</CardGroup>
+
+## Source note
+
+<Warning>
+  This documentation is based on the reconstructed source of `@anthropic-ai/claude-code` version `2.1.88`, restored from the npm package's source maps. It is **unofficial** and for research purposes. All source code and trademarks belong to [Anthropic](https://www.anthropic.com).
+</Warning>

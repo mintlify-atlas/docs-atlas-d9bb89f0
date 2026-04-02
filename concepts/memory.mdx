@@ -1,0 +1,191 @@
+---
+title: Memory
+description: How Claude Code reads and writes persistent memory through CLAUDE.md files and the memory command.
+---
+
+Claude Code gives Claude a persistent memory layer that survives across sessions. Memory is stored in plain Markdown files (conventionally named `CLAUDE.md`) that are automatically injected into the system prompt at the start of every session. You can use memory to store project conventions, architectural decisions, common commands, and any other context that Claude should always have available.
+
+## Memory types
+
+The memory system defines several distinct scopes in `src/utils/memory/types.ts`:
+
+```typescript
+// src/utils/memory/types.ts
+export const MEMORY_TYPE_VALUES = [
+  'User',
+  'Project',
+  'Local',
+  'Managed',
+  'AutoMem',
+] as const
+
+export type MemoryType = (typeof MEMORY_TYPE_VALUES)[number]
+```
+
+<AccordionGroup>
+  <Accordion title="User — Global personal memory">
+    Stored at `~/.claude/CLAUDE.md`. This memory is loaded in every Claude Code session on your machine, regardless of which project you are in. Use it for personal preferences, editor setups, and coding style guidelines that apply everywhere.
+
+    ```
+    ~/.claude/CLAUDE.md
+    ```
+  </Accordion>
+
+  <Accordion title="Project — Committed project memory">
+    Stored at `CLAUDE.md` in the root of your project (or in any parent directory up to the filesystem root). This file should be committed to source control so that everyone on the team shares the same baseline context.
+
+    ```
+    /your-project/CLAUDE.md
+    ```
+
+    You can also nest `CLAUDE.md` files in subdirectories. Claude loads the file closest to the current working directory, then walks upward, building a layered context.
+  </Accordion>
+
+  <Accordion title="Local — Untracked local overrides">
+    Stored at `CLAUDE.local.md` in the project root. This file is intended to be added to `.gitignore` so you can store machine-specific or personal overrides without affecting your teammates.
+
+    ```
+    /your-project/CLAUDE.local.md
+    ```
+  </Accordion>
+
+  <Accordion title="Managed — Programmatically controlled memory">
+    Memory that is written and managed by external tools or scripts rather than by the user directly. Claude Code itself does not write to this scope during normal operation; it is reserved for integrations and automation workflows.
+  </Accordion>
+
+  <Accordion title="AutoMem — Automatically captured memory">
+    Memory that Claude Code captures automatically based on patterns it observes during sessions (for example, frequently used commands or file paths). This is an opt-in feature and the captured entries can be reviewed and edited via `claude memory`.
+  </Accordion>
+</AccordionGroup>
+
+## How Claude reads memory
+
+At session startup, Claude Code scans for all applicable `CLAUDE.md` files and injects their contents into the system prompt as context. The lookup order is:
+
+<Steps>
+  <Step title="Global user memory">
+    `~/.claude/CLAUDE.md` is always loaded first, providing a baseline of personal preferences.
+  </Step>
+
+  <Step title="Project memory (directory walk)">
+    Claude Code walks upward from the current working directory, collecting every `CLAUDE.md` it finds. Files closer to the cwd are given higher precedence when there are conflicting instructions.
+  </Step>
+
+  <Step title="Local overrides">
+    `CLAUDE.local.md` files in the same directories are also loaded and layered on top.
+  </Step>
+
+  <Step title="Agent-specific memory">
+    When a subagent is spawned (via the Agent tool), it starts with its own memory context scoped to its task. The parent session's memory is not automatically shared unless explicitly included in the agent's system prompt.
+  </Step>
+</Steps>
+
+<Note>
+  If a `CLAUDE.md` file contains an `@path/to/other-file.md` directive, Claude Code will resolve and inline the referenced file. This allows you to split large memory files into smaller, focused documents.
+</Note>
+
+## How Claude writes memory
+
+Claude does not automatically update `CLAUDE.md` files during normal task execution. Memory is written in two ways:
+
+1. **Via the `/memory` command** — You can open the memory editor from the REPL to manually add, edit, or remove entries.
+2. **Via an explicit instruction** — If you tell Claude "remember this for next time" or "add this to the project memory", Claude will use `FileWrite` to update the appropriate `CLAUDE.md` file. This requires the write to pass the normal permission checks.
+
+The `memory` command is registered in `src/commands/memory/index.ts`:
+
+```typescript
+// src/commands/memory/index.ts
+const memory: Command = {
+  type: 'local-jsx',
+  name: 'memory',
+  description: 'Edit Claude memory files',
+  load: () => import('./memory.js'),
+}
+```
+
+Run it from the REPL with:
+
+```
+/memory
+```
+
+## Project memory vs global memory vs agent memory
+
+| Scope | File | Shared with team? | Loaded by subagents? |
+|-------|------|:-----------------:|:--------------------:|
+| User | `~/.claude/CLAUDE.md` | No | No |
+| Project | `CLAUDE.md` (project root) | Yes (committed) | Depends on agent config |
+| Local | `CLAUDE.local.md` | No (gitignored) | No |
+| Nested | `src/CLAUDE.md` etc. | Yes (committed) | Only if in scope |
+
+## Best practices for CLAUDE.md
+
+<Tabs>
+  <Tab title="What to include">
+    - **Project overview** — A one-paragraph description of what the codebase does and its primary language/framework
+    - **Build and test commands** — Exact commands to build, run tests, and lint so Claude does not have to guess
+    - **Code conventions** — Naming rules, import ordering, preferred patterns (e.g. "always use named exports", "use `const` over `let`")
+    - **Architecture notes** — Where key abstractions live, which files are entry points, known gotchas
+    - **Environment setup** — Which environment variables are required, how to configure `.env` files
+    - **Review criteria** — What you check in PRs (e.g. "all new functions must have JSDoc comments")
+  </Tab>
+
+  <Tab title="What to avoid">
+    - **Secrets and credentials** — `CLAUDE.md` is a plain text file and may be committed. Never store API keys or passwords here.
+    - **Transient state** — Don't store things like "currently working on feature X". Session state belongs in the conversation, not in persistent memory.
+    - **Overly long files** — Every byte of `CLAUDE.md` counts against your context window. Keep entries concise. Split into nested files if the project is large.
+    - **Duplicate information** — If a fact is already obvious from the codebase structure, you don't need to state it in `CLAUDE.md`.
+  </Tab>
+
+  <Tab title="Example CLAUDE.md">
+    ````markdown CLAUDE.md
+    # Project: payments-service
+
+    A Node.js microservice handling payment processing via Stripe.
+    Main entry point: `src/index.ts`.
+
+    ## Commands
+
+    - `npm run dev` — Start dev server with hot-reload
+    - `npm test` — Run all tests (Jest)
+    - `npm run lint` — ESLint + Prettier check
+    - `npm run build` — Compile TypeScript to dist/
+
+    ## Conventions
+
+    - All async functions must handle errors with a `try/catch` and log via `src/utils/logger.ts`
+    - API routes live in `src/routes/`, one file per resource
+    - Use `zod` for all input validation — never `any`
+    - Stripe webhook handlers must verify the signature before processing
+
+    ## Architecture
+
+    - `src/services/` — Business logic (pure functions where possible)
+    - `src/db/` — Prisma client and query helpers
+    - `src/queues/` — Bull queue definitions and workers
+    - Config is loaded once at startup via `src/config.ts`
+
+    ## Environment
+
+    Copy `.env.example` to `.env` and fill in `STRIPE_SECRET_KEY` and `DATABASE_URL`.
+    ````
+  </Tab>
+</Tabs>
+
+## Using the claude memory command
+
+The `/memory` command opens an interactive editor that lets you view and modify your memory files without leaving Claude Code:
+
+```
+/memory
+```
+
+From the editor you can:
+- View all currently loaded memory files and their source paths
+- Edit the contents of any memory file
+- Add new entries to the global or project memory
+- Delete outdated entries
+
+<Tip>
+  After updating `CLAUDE.md`, start a new session (or use `/clear`) so Claude picks up the fresh memory contents. Changes to memory files are not hot-reloaded into the current session.
+</Tip>

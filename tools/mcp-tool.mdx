@@ -1,0 +1,226 @@
+---
+title: 'MCP tool'
+description: 'Invoke tools exposed by connected MCP (Model Context Protocol) servers. The MCPTool is Claude Code''s gateway to any capability provided by an external MCP server.'
+---
+
+The `MCPTool` is a dynamic wrapper that Claude Code generates at runtime for each tool exposed by a connected MCP server. Unlike built-in tools (such as `Read`, `Bash`, or `Agent`), MCP tools are not defined in Claude Code's source — their names, descriptions, and input schemas come entirely from the MCP server at connection time.
+
+## How it works
+
+When Claude Code connects to an MCP server, it calls `tools/list` to discover available tools. For each tool the server exposes, Claude Code instantiates a copy of `MCPTool` with the server's name, tool name, description, and input schema injected. The result is a set of callable tools that appear alongside built-in tools in Claude's tool pool.
+
+```
+MCP server → tools/list → [tool1, tool2, tool3]
+                                ↓
+              Claude Code creates MCPTool instances
+                                ↓
+              Tools appear in Claude's available tool set
+```
+
+Because each MCPTool instance is bound to one server and one tool name, Claude calls them like any other tool. The routing back to the correct server and tool happens transparently.
+
+## Parameters
+
+MCP tool inputs are entirely defined by the MCP server. There is no fixed parameter schema for MCPTool — the server's tool schema is injected at connection time and validated against whatever the server declares.
+
+The underlying `MCPTool` implementation uses a passthrough schema (`z.object({}).passthrough()`) so that any input object the server accepts is forwarded without rejection by Claude Code's own validation layer.
+
+## Differences from built-in tools
+
+| Aspect | Built-in tools | MCP tools |
+|---|---|---|
+| Schema source | Defined in Claude Code source | Provided by MCP server at runtime |
+| Tool name | Fixed (e.g., `Read`, `Bash`) | `mcp__<server>__<toolname>` format |
+| Description | Fixed | Provided by MCP server |
+| Availability | Always present | Only when the server is connected |
+| Permissions | Managed by Claude Code's permission system | Pass through to MCP server; Claude Code requires approval |
+| Result format | Typed per-tool | Raw MCP content blocks (text, image, resource) |
+
+## Tool naming
+
+MCP tools follow the naming convention `mcp__<server_name>__<tool_name>`. For example, a server named `github` that exposes a `create_issue` tool would appear as `mcp__github__create_issue`.
+
+This namespacing prevents collisions between tools from different servers and makes it clear which server handles each call.
+
+## How Claude discovers MCP tools
+
+<Steps>
+  <Step title="Server connection">
+    Claude Code connects to configured MCP servers at startup (or when triggered by `/reload-plugins`). Servers communicate over `stdio`, `SSE`, `HTTP`, or `WebSocket` transports.
+  </Step>
+  <Step title="Tool discovery">
+    Claude Code calls `tools/list` on each connected server. The server responds with an array of tool definitions — each including a name, description, and JSON Schema input definition.
+  </Step>
+  <Step title="Tool instantiation">
+    Claude Code creates an `MCPTool` instance for each discovered tool, injecting the server name, tool name, description, and input schema.
+  </Step>
+  <Step title="Tool pool assembly">
+    MCP tools are merged into the main tool pool alongside built-in tools. Claude sees them as callable tools with the `mcp__` prefix.
+  </Step>
+  <Step title="Optional: agent listing injection">
+    If the `tengu_agent_list_attach` feature is enabled, the list of available MCP-backed agent types is injected via `agent_listing_delta` system messages rather than embedded statically in the tool description. This prevents the tool schema cache from busting every time MCP connections change.
+  </Step>
+</Steps>
+
+## Output and display
+
+MCP tool results are raw content from the server. Claude Code handles three output types:
+
+- **Text** — displayed in the terminal, with smart formatting applied when the `MCP_RICH_OUTPUT` feature is enabled:
+  - If the JSON response wraps a single dominant text payload (e.g. `{"messages": "line1\nline2..."}`), the payload is unwrapped and rendered with line breaks
+  - If the JSON response is a small flat object (≤12 keys), it is rendered as aligned `key: value` pairs
+  - Otherwise the raw JSON is pretty-printed
+- **Images** — shown as `[Image]` in the terminal
+- **Resources** — resource links from MCP resource tools
+
+### Large response warning
+
+When an MCP tool result exceeds approximately 10,000 tokens, Claude Code displays a warning:
+
+```
+⚠ Large MCP response (~12,500 tokens), this can fill up context quickly
+```
+
+This is informational — the result is still passed to Claude, but large responses can exhaust the context window quickly, particularly in long sessions.
+
+## Error handling
+
+MCP tool failures are returned as non-fatal tool results rather than exceptions, so a single failed MCP call does not abort other concurrent tool calls. Error categories include:
+
+| Error | Cause | Behavior |
+|---|---|---|
+| Server not connected | Server crashed or not started | Claude Code reports connection failure; tool call not sent |
+| Tool not found | Server no longer exposes the tool | Error returned as tool result |
+| Schema validation failure | Input does not match server's schema | Error returned before the call reaches the server |
+| MCP protocol error | Server returns a JSON-RPC error | Error surfaced as tool result content |
+| Timeout / transport error | Network or process issue | Error surfaced as tool result content |
+
+When a server disconnects mid-session, run `/reload-plugins` to reconnect and re-discover tools.
+
+## Permission model
+
+MCP tools require explicit approval before Claude Code will call them. The permission check always returns `"passthrough"` from the MCPTool layer — the actual permission decision is made by Claude Code's permission system based on the tool name, server name, and any configured allow/deny rules.
+
+You can pre-approve specific MCP tools in your Claude Code settings to avoid per-call prompts:
+
+```json claude_desktop_config.json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "<your-token>"
+      }
+    }
+  }
+}
+```
+
+## Configuring MCP servers
+
+Claude Code supports four transport types for MCP servers.
+
+<AccordionGroup>
+  <Accordion title="stdio (local subprocess)">
+    Launches the MCP server as a child process. The server communicates over stdin/stdout.
+
+    ```json
+    {
+      "mcpServers": {
+        "my-server": {
+          "type": "stdio",
+          "command": "node",
+          "args": ["/path/to/server.js"],
+          "env": {
+            "API_KEY": "your-key"
+          }
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="SSE (server-sent events)">
+    Connects to a remote MCP server over HTTP using Server-Sent Events. Supports OAuth for authentication.
+
+    ```json
+    {
+      "mcpServers": {
+        "remote-server": {
+          "type": "sse",
+          "url": "https://your-mcp-server.example.com/sse",
+          "headers": {
+            "Authorization": "Bearer your-token"
+          }
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="HTTP (Streamable HTTP)">
+    Connects to a remote MCP server using the Streamable HTTP transport. The recommended transport for new remote servers.
+
+    ```json
+    {
+      "mcpServers": {
+        "remote-server": {
+          "type": "http",
+          "url": "https://your-mcp-server.example.com/mcp"
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="WebSocket">
+    Connects over a persistent WebSocket connection. Supports mutual TLS.
+
+    ```json
+    {
+      "mcpServers": {
+        "ws-server": {
+          "type": "ws",
+          "url": "wss://your-mcp-server.example.com/ws"
+        }
+      }
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Controlling which MCP tools Claude can access
+
+You can restrict Claude's access to specific MCP tools using allow and deny rules in your settings. Rules match on the full tool name including the `mcp__` prefix:
+
+```json
+{
+  "allowedTools": [
+    "mcp__github__create_issue",
+    "mcp__github__list_issues"
+  ]
+}
+```
+
+Or deny specific tools while allowing the rest:
+
+```json
+{
+  "deniedTools": [
+    "mcp__github__delete_repository"
+  ]
+}
+```
+
+<Warning>
+  MCP tool permission rules are evaluated by the parent agent and inherited by all sub-agents. A sub-agent cannot access MCP tools that the parent is not permitted to use.
+</Warning>
+
+## Reloading MCP connections
+
+If a server restarts, updates its tool list, or loses its connection, run the `/reload-plugins` command in the Claude Code CLI. This reconnects all configured servers and rediscovers their tools, updating Claude's tool pool for the rest of the session.
+
+<Note>
+  When the `tengu_agent_list_attach` feature is enabled, MCP tool and agent list changes are injected as `agent_listing_delta` messages rather than causing a full tool-schema cache bust. This significantly reduces prompt cache invalidation when servers reconnect or when permission modes change.
+</Note>

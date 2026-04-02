@@ -1,80 +1,106 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get Claude Code running in your terminal in under five minutes."
 ---
 
-## Get started in three steps
+Claude Code is an agentic coding tool that lives in your terminal. It understands your codebase, edits files, runs commands, and handles entire workflows — all from a single CLI.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install Claude Code">
+    Claude Code is distributed as an npm package. Install it globally with npm (requires Node.js 18 or later):
 
-### Step 1: Set up your local environment
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    Verify the installation succeeded:
 
-### Step 2: Deploy your changes
+    ```bash
+    claude --version
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    <Tip>
+      If you see a permission error on macOS or Linux, avoid using `sudo`. Instead, configure npm to use a user-writable prefix, or use a Node version manager such as `nvm` or `fnm`.
+    </Tip>
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Authenticate">
+    Claude Code supports two authentication methods. Choose whichever fits your setup.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Tabs>
+      <Tab title="OAuth login (recommended)">
+        Run the login command and follow the browser prompt to sign in with your Anthropic account:
 
-### Step 3: Go live
+        ```bash
+        claude login
+        ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+        This opens a browser-based OAuth flow. Once you complete it, your credentials are stored securely in your system keychain. You do not need to manage API keys manually.
 
-## Next steps
+        <Note>
+          `claude login` also works mid-session — you can run `/login` from inside the Claude Code REPL at any time to switch accounts.
+        </Note>
+      </Tab>
+      <Tab title="API key">
+        If you prefer to authenticate with an API key, set the `ANTHROPIC_API_KEY` environment variable before launching Claude Code:
 
-Now that you have your docs running, explore these key features:
+        ```bash
+        export ANTHROPIC_API_KEY=sk-ant-...
+        claude
+        ```
+
+        Add the export to your shell profile (e.g. `~/.zshrc` or `~/.bashrc`) to make it permanent.
+
+        <Warning>
+          When `ANTHROPIC_API_KEY` is set, OAuth login is automatically disabled. The key takes precedence over any stored OAuth credentials.
+        </Warning>
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Open the REPL">
+    Navigate to a project directory and launch Claude Code:
+
+    ```bash
+    cd my-project
+    claude
+    ```
+
+    The interactive REPL starts immediately. You will see a prompt where you can type natural-language instructions, ask questions about your code, or run slash commands.
+  </Step>
+
+  <Step title="Try your first task">
+    Ask Claude to explain a file in your project. Replace `src/main.ts` with any file that exists in your working directory:
+
+    ```
+    > Explain what src/main.ts does and how it fits into the overall architecture.
+    ```
+
+    Claude Code reads the file, inspects related imports, and returns a plain-English explanation. No configuration required.
+
+    You can also ask it to make changes:
+
+    ```
+    > Add error handling to the fetchUser function in src/api/users.ts
+    ```
+
+    Claude Code will edit the file directly and show you a diff before confirming.
+  </Step>
+</Steps>
+
+## What to do next
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Installation" icon="download" href="/installation">
+    Full installation guide covering system requirements, all installation methods, and uninstalling.
+  </Card>
+  <Card title="Command reference" icon="terminal" href="/reference/commands">
+    Every command-line flag and subcommand available in Claude Code.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/guides/configuration">
+    Customize models, permissions, MCP servers, and project-level settings.
+  </Card>
+  <Card title="MCP Integration" icon="plug" href="/guides/mcp">
+    Connect external tools and services via the Model Context Protocol.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

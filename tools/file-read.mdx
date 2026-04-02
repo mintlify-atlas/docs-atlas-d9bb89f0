@@ -1,0 +1,103 @@
+---
+title: Read tool
+description: Read files from the local filesystem, including text, images, PDFs, and Jupyter notebooks.
+---
+
+The Read tool reads files from your local filesystem and returns their contents to Claude. It supports plain text, source code, images, PDFs, and Jupyter notebooks. Every file path must be absolute; relative paths are not accepted.
+
+## Parameters
+
+<ParamField path="file_path" type="string" required>
+  Absolute path to the file to read. Tilde expansion (`~`) is supported. The path must point to a file, not a directory — use the [Bash tool](/tools/bash) with `ls` to inspect directory contents.
+</ParamField>
+
+<ParamField path="offset" type="number">
+  Line number to start reading from (1-indexed). Useful when you already know which section of a large file you need. Defaults to 1 (the beginning of the file).
+</ParamField>
+
+<ParamField path="limit" type="number">
+  Maximum number of lines to return. Defaults to 2,000. Pass a smaller value to read a specific range. Combine with `offset` to page through large files.
+</ParamField>
+
+<ParamField path="pages" type="string">
+  For PDF files only. Specify a page range to read (e.g., `"1-5"` or `"3"`). Required for PDFs longer than 10 pages — reading a large PDF without this parameter will fail. Maximum 20 pages per request.
+</ParamField>
+
+## Behavior
+
+**Line numbers:** Output is returned in `cat -n` format. Each line is prefixed with its 1-indexed line number. When using the output in an [Edit tool](/tools/file-edit) call, strip the line-number prefix from `old_string` and `new_string`.
+
+**Default limit:** Without `offset` or `limit`, the tool reads up to 2,000 lines from the start of the file. For files longer than 2,000 lines, call Read again with an increasing `offset` to page through the rest.
+
+**Unchanged file optimization:** If you read the same file twice in a conversation and the file has not changed on disk between reads, the tool returns a stub message instead of the full content:
+
+```
+File unchanged since last read. The content from the earlier Read tool_result in this conversation is still current — refer to that instead of re-reading.
+```
+
+**Images:** When reading an image file (PNG, JPG, GIF, WebP, etc.), the contents are presented visually. Claude Code is a multimodal model and can analyze the image directly.
+
+**PDFs:** PDF reading is supported on platforms where the PDF extraction library is available. For PDFs with more than 10 pages, the `pages` parameter is required. A maximum of 20 pages can be read per call.
+
+**Jupyter notebooks:** `.ipynb` files are read and all cells are returned with their outputs — code, markdown text, and visualizations are combined into a single response.
+
+**Blocked paths:** Certain device files (`/dev/zero`, `/dev/random`, `/dev/stdin`, etc.) are blocked to prevent the tool from hanging indefinitely.
+
+**Empty files:** If a file exists but is empty, the tool returns a system reminder noting that the file has no contents.
+
+## Permission requirements
+
+The Read tool checks read permissions before returning file contents. You can configure read permission rules to:
+
+- Deny access to specific paths or glob patterns (e.g., `~/.ssh/*`)
+- Allow reads to a specific set of directories (allowlist mode)
+
+See [permissions](/concepts/permissions) for configuration details.
+
+## Examples
+
+**Read a complete source file:**
+
+```json
+{
+  "file_path": "/home/user/project/src/auth.ts"
+}
+```
+
+**Read lines 200–250 of a large file:**
+
+```json
+{
+  "file_path": "/home/user/project/src/server.ts",
+  "offset": 200,
+  "limit": 50
+}
+```
+
+**Read the first 5 pages of a PDF:**
+
+```json
+{
+  "file_path": "/home/user/documents/spec.pdf",
+  "pages": "1-5"
+}
+```
+
+**Example output (text file):**
+
+```
+1: import { z } from 'zod/v4'
+2: import { buildTool } from '../../Tool.js'
+3:
+4: const inputSchema = z.strictObject({
+5:   file_path: z.string().describe('Absolute path to the file'),
+6: })
+```
+
+## Notes and limitations
+
+- File paths must be absolute. The tool does not accept relative paths.
+- Directories cannot be read. Use `ls` via the [Bash tool](/tools/bash) to list directory contents.
+- The default 2,000-line limit protects Claude's context window. For very large files, read only the sections you need using `offset` and `limit`.
+- Binary files that are not images, PDFs, or notebooks may not render correctly.
+- Screenshot files with AM/PM in their macOS-generated filenames are handled automatically — both regular spaces and the macOS thin-space variant (U+202F) are resolved correctly.
